@@ -74,7 +74,7 @@
   let started = false;
   let finished = false;
   let glimpseOn = false;
-  let returnReady = false;
+  let returnBeat = false;
   let buzzer = 0;
   let objectiveAt = 0;
   let radioText = "";
@@ -97,7 +97,7 @@
   ];
 
   const elevators = [
-    {"id: "holt", x: 49.2, z: 10.5, y: 0, target: 0, floors: 3, rise: 3.15 },
+    { id: "holt", x: 49.2, z: 10.5, y: 0, target: 0, floors: 3, rise: 3.15 },
     { id: "calder", x: 112.2, z: -23.2, y: 0, target: 0, floors: 2, rise: 3.15 }
   ];
 
@@ -125,7 +125,7 @@
     o.type = type || "sine";
     o.frequency.value = freq;
     g.gain.value = gain || 0.04;
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
     o.connect(g);
     g.connect(ctx.destination);
     o.start();
