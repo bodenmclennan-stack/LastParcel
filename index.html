@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Last Parcel</title>
+  <title>Cursed Delivery Nightshift</title>
   <link rel="stylesheet" href="css/game.css" />
 </head>
 <body>
@@ -11,11 +11,10 @@
   <div id="start">
     <div class="start-card">
       <p class="eyebrow">Night Depot · overnight route</p>
-      <h1>Last Parcel</h1>
+      <h1>Cursed Delivery Nightshift</h1>
       <p class="lede">You are on the lot. The van is parked. The city is quiet. Clock in when you are ready to work.</p>
       <button id="begin" type="button">Begin shift</button>
-      <p class="keys">WASD move · mouse or arrows look · E use · C clipboard · Tab large print · F van · Shift run / brake · G drop · Q light · Esc pause</p>
-    </div>
+          </div>
   </div>
   <div id="hud" hidden>
     <div id="objective"></div>
@@ -23,19 +22,22 @@
     <div id="crosshair"></div>
     <div id="prompt"></div>
     <div id="radio"></div>
+    <div id="cash" hidden></div>
+    <div id="hint">C clipboard · M map · F van · E use · Q light</div>
     <div id="dash" hidden></div>
   </div>
+  <canvas id="map" width="420" height="260" hidden></canvas>
   <div id="clip" hidden></div>
   <div id="pause" hidden>
     <div class="panel">
-      <h2>Last Parcel</h2>
+      <h2>Cursed Delivery Nightshift</h2>
       <p class="pause-note">Esc resumes. The board does not mention anything that is not on the route.</p>
       <label>Text size <input id="textSize" type="range" min="0.8" max="1.8" step="0.05" value="1" /></label>
       <label>Mouse sensitivity <input id="sens" type="range" min="0.3" max="2.2" step="0.05" value="1" /></label>
       <label>Brightness <input id="bright" type="range" min="0.55" max="1.7" step="0.05" value="1" /></label>
       <label class="check"><input id="bob" type="checkbox" checked /> Camera motion</label>
       <label class="check"><input id="subs" type="checkbox" checked /> Subtitles</label>
-      <p class="keys">WASD move · mouse or arrow keys look · E use · C clipboard · hold Tab for large print · F enter or exit the van · Shift sprint, or brake while driving · G drop parcel · Q flashlight</p>
+      <p class="keys">C clipboard · M map · F get out of the van · E use · Q light</p>
       <button id="resume" type="button">Resume shift</button>
     </div>
   </div>
@@ -49,6 +51,6 @@
     </div>
   </div>
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
-  <script src="js/game.js?v=5"></script>
+  <script src="js/game.js?v=6"></script>
 </body>
 </html>
