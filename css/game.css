@@ -29,7 +29,7 @@ html, body {
   z-index: 5;
 }
 
-#start[hidden], #pause[hidden], #results[hidden], #hud[hidden], #clip[hidden], #dash[hidden] {
+#start[hidden], #pause[hidden], #results[hidden], #hud[hidden], #clip[hidden], #dash[hidden], #map[hidden], #cash[hidden] {
   display: none !important;
 }
 
@@ -42,7 +42,7 @@ html, body {
 }
 
 h1, h2 { font-family: Georgia, "Iowan Old Style", serif; font-weight: 500; margin: 0 0 10px; }
-h1 { font-size: 48px; letter-spacing: -0.03em; }
+h1 { font-size: 34px; letter-spacing: -0.03em; line-height: 1.05; }
 .eyebrow { letter-spacing: 0.16em; text-transform: uppercase; font-size: 11px; color: #b7a37a; margin: 0 0 8px; }
 .lede, .pause-note { color: #c9c0ae; line-height: 1.45; }
 .keys { color: #8d8678; font-size: 12px; line-height: 1.45; }
@@ -111,6 +111,39 @@ input[type="range"] { width: 160px; }
   color: #c5d2c2;
   line-height: 1.4;
   text-shadow: 0 1px 2px #000;
+}
+
+#cash {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: #d7e7c4;
+  text-shadow: 0 1px 2px #000;
+}
+
+#hint {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  color: rgba(232, 224, 206, 0.62);
+  text-shadow: 0 1px 2px #000;
+}
+
+#map {
+  position: fixed;
+  right: 18px;
+  bottom: 36px;
+  z-index: 4;
+  width: min(420px, 46vw);
+  height: auto;
+  border: 1px solid #3a3428;
+  background: #10141a;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
 }
 
 #dash {
