@@ -1,0 +1,1168 @@
+/* Last Parcel — browser build of the first Night Depot shift. */
+(function () {
+  "use strict";
+
+  const canvas = document.getElementById("view");
+  const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.25;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x07080d);
+  scene.fog = new THREE.FogExp2(0x0b0d14, 0.02);
+
+  const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 180);
+  camera.rotation.order = "YXZ";
+  scene.add(camera);
+
+  const solids = [];
+  const floors = [{ minx: -200, maxx: 240, minz: -80, maxz: 80, y: 0 }];
+  const uses = [];
+
+  const player = { x: 0, y: 0, z: 4.2, yaw: Math.PI, pitch: 0, vy: 0 };
+  const van = { x: 8.2, y: 0, z: 0.2, yaw: -Math.PI / 2, speed: 0 };
+  let driving = false;
+  let lookYaw = 0;
+  let lookPitch = 0;
+
+  const orders = [
+    {
+      id: "LP-1042",
+      item: "AA Batteries 4-Pack",
+      brand: "Northcell",
+      loc: "Zone B → Aisle 07 → Rack 03 → Shelf C → Bin 02",
+      who: "Mira Chen",
+      addr: "14 Holt Street",
+      building: "The Holt Walk-Up",
+      floor: 3,
+      unit: "3B",
+      notes: "Buzzer sticks. Press it twice.",
+      dest: "holt_3b",
+      handoff: "signature",
+      state: "shelf",
+      progress: "shelf"
+    },
+    {
+      id: "LP-1043",
+      item: "Bath Towel Set",
+      brand: "Harborfold",
+      loc: "Zone A → Aisle 02 → Rack 01 → Shelf B → Bin 04",
+      who: "Room 412 / N. Okonkwo",
+      addr: "220 Mercer Avenue",
+      building: "The Calder",
+      floor: 1,
+      unit: "Front Desk",
+      notes: "Leave with the front desk if I'm downstairs. Guest is in 412.",
+      dest: "calder_desk",
+      handoff: "reception",
+      state: "shelf",
+      progress: "shelf"
+    }
+  ];
+
+  let held = null;
+  let hasClip = false;
+  let clipUp = false;
+  let clipLarge = false;
+  let flashlightOn = false;
+  let paused = false;
+  let started = false;
+  let finished = false;
+  let glimpseOn = false;
+  let returnReady = false;
+  let buzzer = 0;
+  let objectiveAt = 0;
+  let radioText = "";
+  let radioUntil = 0;
+  let bob = 0;
+  let bobTime = 0;
+  const drops = [];
+  const keys = {};
+  let sens = 1;
+  let bobEnabled = true;
+  let subtitles = true;
+  let textScale = 1;
+
+  const creature = { x: 0, z: 39, mesh: null, index: 0, cool: 0 };
+  const patrol = [
+    { x: 0, z: 34 },
+    { x: 0, z: 39 },
+    { x: 8.5, z: 39 },
+    { x: 0, z: 39 }
+  ];
+
+  const elevators = [
+    {"id: "holt", x: 49.2, z: 10.5, y: 0, target: 0, floors: 3, rise: 3.15 },
+    { id: "calder", x: 112.2, z: -23.2, y: 0, target: 0, floors: 2, rise: 3.15 }
+  ];
+
+  const hud = {
+    objective: document.getElementById("objective"),
+    carry: document.getElementById("carry"),
+    prompt: document.getElementById("prompt"),
+    radio: document.getElementById("radio"),
+    dash: document.getElementById("dash"),
+    clip: document.getElementById("clip"),
+    hud: document.getElementById("hud")
+  };
+
+  const audio = { ctx: null };
+  function ac() {
+    if (!audio.ctx) audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.ctx.state === "suspended") audio.ctx.resume();
+    return audio.ctx;
+  }
+  function tone(freq, dur, type, gain) {
+    if (!started) return;
+    const ctx = ac();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type || "sine";
+    o.frequency.value = freq;
+    g.gain.value = gain || 0.04;
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start();
+    o.stop(ctx.currentTime + dur);
+  }
+  function beep() { tone(880, 0.09, "square", 0.03); }
+  function click() { tone(180, 0.05, "triangle", 0.04); }
+  function thud() { tone(70, 0.25, "sine", 0.08); }
+
+  function say(text) {
+    radioText = text;
+    radioUntil = performance.now() + 7000;
+  }
+
+  function mat(color, rough, emit) {
+    return new THREE.MeshStandardMaterial({
+      color: color,
+      roughness: rough == null ? 0.86 : rough,
+      metalness: 0.04,
+      emissive: emit || 0x000000,
+      emissiveIntensity: emit ? 0.8 : 0
+    });
+  }
+
+  function addBox(w, h, d, x, y, z, color, opt) {
+    opt = opt || {};
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, opt.rough, opt.emit));
+    mesh.position.set(x, y, z);
+    mesh.castShadow = !opt.noShadow;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    if (opt.solid !== false) {
+      solids.push({
+        minx: x - w / 2, maxx: x + w / 2,
+        miny: y - h / 2, maxy: y + h / 2,
+        minz: z - d / 2, maxz: z + d / 2
+      });
+    }
+    if (opt.floor) {
+      floors.push({ minx: x - w / 2, maxx: x + w / 2, minz: z - d / 2, maxz: z + d / 2, y: y + h / 2 });
+    }
+    return mesh;
+  }
+
+  function sign(text, x, y, z, yaw, w, h, bg, fg) {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = Math.max(128, Math.floor(512 * (h / w)));
+    const g = c.getContext("2d");
+    g.fillStyle = bg || "#1c1812";
+    g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = fg || "#f0e2b8";
+    g.font = "64px Segoe UI, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    const lines = String(text).split("\n");
+    lines.forEach(function (line, i) {
+      g.fillText(line, c.width / 2, c.height / 2 + (i - (lines.length - 1) / 2) * 72, c.width - 24);
+    });
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true })
+    );
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = yaw;
+    scene.add(mesh);
+    return mesh;
+  }
+
+  function use(posFn, promptFn, act, near) {
+    uses.push({ pos: posFn, prompt: promptFn, act: act, near: near || 2.1 });
+  }
+
+  function fwd(yaw) { return { x: -Math.sin(yaw), z: -Math.cos(yaw) }; }
+  function right(yaw) { return { x: Math.cos(yaw), z: -Math.sin(yaw) }; }
+
+  function buildWorld() {
+    addBox(420, 1, 180, 20, -0.5, -6, 0x12141a, { rough: 0.42, floor: true, solid: false, noShadow: true });
+
+    scene.add(new THREE.AmbientLight(0x8ea0c0, 0.55));
+    const hemi = new THREE.HemisphereLight(0x243656, 0x1a140e, 0.7);
+    scene.add(hemi);
+    const moon = new THREE.DirectionalLight(0xb7c8e6, 0.85);
+    moon.position.set(-30, 40, -10);
+    moon.castShadow = true;
+    moon.shadow.mapSize.set(1024, 1024);
+    moon.shadow.camera.near = 1;
+    moon.shadow.camera.far = 120;
+    moon.shadow.camera.left = -40;
+    moon.shadow.camera.right = 40;
+    moon.shadow.camera.top = 40;
+    moon.shadow.camera.bottom = -40;
+    scene.add(moon);
+
+    const lamp = new THREE.SpotLight(0xffe2b0, 18, 28, 0.85, 0.4, 1);
+    lamp.position.set(0.2, 5.2, 11.2);
+    lamp.target.position.set(0.2, 0, 8);
+    scene.add(lamp);
+    scene.add(lamp.target);
+
+    addBox(14, 2.2, 0.12, -12, 1.1, -3.2, 0x3d4650);
+    addBox(8, 2.2, 0.12, 16, 1.1, -3.2, 0x3d4650);
+    addBox(0.12, 2.2, 16, -18, 1.1, 2, 0x3d4650);
+    addBox(0.12, 2.2, 10, 20, 1.1, 2, 0x3d4650);
+    sign("NIGHT DEPOT  —  PERSONNEL", 0, 3.3, 11.6, 0, 4.2, 0.4, "#2a2418", "#f0e2b0");
+    sign("LOADING BAY 1", 10.5, 2.4, 6.5, -Math.PI / 2, 2.6, 0.36, "#2a2418", "#e2c56a");
+
+    for (let i = 0; i < 7; i++) {
+      const x = -28 + i * 9;
+      addBox(5, 16, 4, x, 8, 58, 0x1a1e28, { solid: false });
+      if (i % 2 === 0) addBox(1.2, 0.8, 0.1, x, 10, 56.05, 0xffc98a, { solid: false, emit: 0xffb060 });
+    }
+    addBox(16, 0.4, 2.2, 22, 5.2, -2, 0x2a2e36, { solid: false });
+    sign("OVERPASS", 22, 6, -2, Math.PI, 2, 0.3, "#222", "#aaa");
+
+    const receipt = addBox(0.28, 0.02, 0.18, -1.4, 0.03, 2.2, 0xd9c8a0, { solid: false });
+    receipt.name = "receipt";
+
+    buildWarehouse();
+    buildRoad();
+    buildHolt();
+    buildCalder();
+    buildShelter();
+    buildVanMesh();
+    buildCreature();
+    buildCarry();
+  }
+
+  function buildWarehouse() {
+    const wallC = 0x2c3138;
+    addBox(36, 0.2, 40, 0, 0.1, 32, 0x3a3e46, { floor: true, solid: false, rough: 0.9 });
+    addBox(15, 5, 0.3, -10.2, 2.5, 12, wallC);
+    addBox(15, 5, 0.3, 10.2, 2.5, 12, wallC);
+    addBox(36, 5, 0.3, 0, 2.5, 52, wallC);
+    addBox(0.3, 5, 40, -18, 2.5, 32, wallC);
+    addBox(0.3, 5, 40, 18, 2.5, 32, wallC);
+    addBox(36, 0.2, 40, 0, 5.1, 32, 0x22262c, { solid: false });
+
+    const door = addBox(1.4, 2.4, 0.12, 0, 1.2, 12.15, 0x6a5a48, { solid: false });
+    door.name = "personnel";
+    use(function () { return { x: 0, y: 1.3, z: 12.2 }; }, function () { return door.userData.open ? "Close personnel door" : "Open personnel door"; }, function () {
+      door.userData.open = !door.userData.open;
+      click();
+    });
+
+    addBox(0.5, 0.7, 0.12, -3.2, 1.5, 13.2, 0xc8b080, { solid: false, emit: 0x665030 });
+    sign("TIME CLOCK", -3.2, 2.15, 13.15, 0, 1.4, 0.28, "#222", "#f0e6c8");
+    use(function () { return { x: -3.2, y: 1.5, z: 13.4 }; }, function () {
+      if (!hasClip) return "Clock in — take clipboard";
+      if (bothDelivered()) return "Clock out";
+      return "Time clock";
+    }, clockIn);
+
+    addBox(3.2, 0.9, 1.2, 6.5, 0.45, 15, 0x4a4038);
+    addBox(0.35, 0.12, 0.2, 5.4, 1.0, 15, 0x222222, { solid: false });
+    sign("PACK / SCAN", 6.5, 1.7, 15.8, 0, 1.8, 0.3, "#243028", "#d5e6cf");
+    use(function () { return { x: 6.2, y: 1.1, z: 15.2 }; }, function () {
+      if (!held) return "Packing counter";
+      if (held.progress === "carried") return "Scan barcode";
+      if (held.progress === "scanned") return "Print label";
+      return "Packing counter";
+    }, function () {
+      if (!held) { say("Nothing in your hands."); return; }
+      if (held.progress === "carried") {
+        held.progress = "scanned";
+        beep();
+        say("Beep. Match to ticket.");
+      } else if (held.progress === "scanned") {
+        held.progress = "labeled";
+        say("Label printed: " + held.id + "  →  " + held.item);
+      } else {
+        say("Already labeled. Load it in the van.");
+      }
+      refresh();
+    });
+
+    addBox(3, 2.2, 2.4, 13, 1.1, 15.5, 0x3a342c, { solid: false });
+    sign("DISPATCH", 13, 2.4, 16.6, 0, 1.6, 0.28, "#2a261e", "#ddd2b8");
+    addBox(3, 2.2, 2.4, -13, 1.1, 15.5, 0x3a342c, { solid: false });
+    sign("BREAK", -13, 2.4, 16.6, 0, 1.2, 0.28, "#2a241c", "#e6d2b0");
+
+    for (let aisle = 1; aisle <= 8; aisle++) {
+      const z = 18 + (aisle - 1) * 3.7;
+      const zone = aisle <= 4 ? "A" : "B";
+      sign("AISLE " + String(aisle).padStart(2, "0") + "   ZONE " + zone, -16.4, 2.2, z, Math.PI / 2, 2.8, 0.36, "#2a2614", "#f0d878");
+      [-12, -8, 8, 12].forEach(function (x) {
+        addBox(2.6, 2.6, 0.9, x, 1.3, z, 0x4a525c);
+        addBox(2.4, 0.08, 0.7, x, 0.6, z, 0x5c656e, { solid: false });
+        addBox(2.4, 0.08, 0.7, x, 1.35, z, 0x5c656e, { solid: false });
+        addBox(2.4, 0.08, 0.7, x, 2.1, z, 0x5c656e, { solid: false });
+      });
+      const strip = new THREE.PointLight(0xc5d4ff, 0.35, 8, 2);
+      strip.position.set(0, 4.4, z);
+      scene.add(strip);
+    }
+
+    const batZ = 18 + 6 * 3.7;
+    const towZ = 18 + 1 * 3.7;
+    addBox(0.28, 0.16, 0.2, 8, 1.5, batZ + 0.55, 0x2d5a3a, { solid: false, emit: 0x143020 });
+    sign("Zone B → Aisle 07 → Rack 03 → Shelf C → Bin 02\nNorthcell AA Batteries", 8, 1.9, batZ + 0.7, 0, 2.4, 0.55, "#201c14", "#f3e6c0");
+    use(function () { return { x: 8, y: 1.4, z: batZ + 0.9 }; }, function () { return "Take stock  Zone B → Aisle 07 → Rack 03 → Shelf C → Bin 02"; }, function () { tryPick("LP-1042"); });
+
+    addBox(0.45, 0.28, 0.36, -12, 1.15, towZ + 0.55, 0xc8c2b8, { solid: false });
+    sign("Zone A → Aisle 02 → Rack 01 → Shelf B → Bin 04\nHarborfold Bath Towels", -12, 1.7, towZ + 0.7, 0, 2.4, 0.55, "#201c14", "#f3e6c0");
+    use(function () { return { x: -12, y: 1.2, z: towZ + 0.9 }; }, function () { return "Take stock  Zone A → Aisle 02 → Rack 01 → Shelf B → Bin 04"; }, function () { tryPick("LP-1043"); });
+
+    for (let i = 0; i < 4; i++) {
+      const light = new THREE.PointLight(0xfff1d2, 0.6, 14, 2);
+      light.position.set(-8 + i * 6, 4.6, 20);
+      scene.add(light);
+    }
+  }
+
+  function buildRoad() {
+    addBox(180, 0.08, 8, 80, 0.04, -8, 0x1a1c22, { rough: 0.38, floor: true, solid: false });
+    for (let i = 0; i < 16; i++) {
+      const x = 6 + i * 10;
+      addBox(0.15, 4.2, 0.15, x, 2.1, -13.6, 0x22262c);
+      const pl = new THREE.PointLight(0xffc48a, 0.9, 16, 2);
+      pl.position.set(x, 4.3, -13.4);
+      scene.add(pl);
+      addBox(1.6, 0.08, 0.5, x, 0.06, -8, 0xd8d2c4, { solid: false });
+    }
+    sign("HOLT ST  →", 40, 2.5, -5.2, Math.PI, 2.2, 0.36, "#1a1a1a", "#f4f0e4");
+    sign("MERCER AVE  →", 92, 2.5, -5.2, Math.PI, 2.6, 0.36, "#1a1a1a", "#f4f0e4");
+    sign("NIGHT DEPOT", 14, 2.2, -4.6, 0, 2.2, 0.32, "#241e10", "#e6c86a");
+    for (let b = 0; b < 8; b++) {
+      const x = 24 + b * 14;
+      addBox(6, 9, 5, x, 4.5, -24, 0x2a241e, { solid: false });
+      if (b % 2 === 0) addBox(1.1, 0.7, 0.1, x, 5.5, -21.4, 0xffd2a0, { solid: false, emit: 0xffb060 });
+    }
+  }
+
+  function buildHolt() {
+    const wall = 0x6e4638;
+    addBox(6, 9.6, 0.3, 49.2, 4.8, 4.2, wall);
+    addBox(6, 9.6, 0.3, 60.8, 4.8, 4.2, wall);
+    addBox(16, 9.6, 0.3, 55, 4.8, 17.2, wall);
+    addBox(0.3, 9.6, 13, 47.1, 4.8, 10.7, wall);
+    addBox(0.3, 9.6, 13, 62.9, 4.8, 10.7, wall);
+    sign("14 HOLT STREET", 55, 3.4, 3.7, Math.PI, 3.2, 0.36, "#3a241c", "#f4ead8");
+    sign("THE HOLT WALK-UP", 55, 2.9, 3.7, Math.PI, 2.8, 0.28, "#3a241c", "#e6d2b4");
+
+    const entrance = addBox(1.3, 2.3, 0.1, 55, 1.15, 4.35, 0x4a342c, { solid: false });
+    use(function () { return { x: 55, y: 1.2, z: 4.6 }; }, function () { return entrance.userData.open ? "Close door" : "Enter The Holt"; }, function () {
+      entrance.userData.open = !entrance.userData.open;
+      click();
+    });
+
+    use(function () { return { x: 56.3, y: 1.3, z: 4.5 }; }, function () {
+      return buzzer >= 2 ? "Buzzer" : "Buzzer — press twice";
+    }, function () {
+      buzzer += 1;
+      click();
+      if (buzzer === 1) say("It sticks.");
+      else if (buzzer === 2) say("Second press. The lock lets go.");
+      else say("It's already open.");
+    }, 1.6);
+
+    for (let f = 0; f < 3; f++) {
+      const y = f * 3.15;
+      addBox(12, 0.16, 11, 53.6, y + 0.08, 11.2, 0x6a5a4c, { floor: true, solid: false });
+      sign("FL " + (f + 1), 58.5, y + 1.6, 6.2, -Math.PI / 2, 0.8, 0.28, "#3a2c22", "#f0d9a8");
+      const warm = new THREE.PointLight(0xffc98a, 0.45, 8, 2);
+      warm.position.set(54, y + 2.6, 11);
+      scene.add(warm);
+    }
+    for (let s = 0; s < 21; s++) {
+      addBox(1.3, 0.12, 0.42, 61.3, s * 0.3 + 0.06, 6.4 + s * 0.42, 0x5c5048, { floor: true, solid: false });
+    }
+    sign("STAIRS", 61.2, 1.2, 5.6, Math.PI, 1.1, 0.26, "#2a2420", "#ddd4c4");
+
+    const cab = addBox(1.7, 2.2, 1.7, 49.2, 1.15, 10.5, 0x8a9098, { solid: false });
+    cab.name = "holtCab";
+    elevators[0].mesh = cab;
+    for (let f = 0; f < 3; f++) {
+      const y = f * 3.15 + 1.2;
+      use(function () { return { x: 50.4, y: y, z: 9.2 }; }, function () { return "Call elevator — floor " + (f + 1); }, function () {
+        elevators[0].target = f;
+        click();
+      }, 1.6);
+    }
+    use(function () { return { x: 49.2, y: elevators[0].y + 1.2, z: 10.5 }; }, function () { return "Floor 3"; }, function () {
+      elevators[0].target = 2;
+      click();
+    }, 1.5);
+
+    sign("3B  CHEN", 56.2, 6.15 + 1.7, 16.5, Math.PI, 1.2, 0.28, "#3a2c22", "#f4ead0");
+    sign("3A", 51.5, 6.15 + 1.7, 16.5, Math.PI, 0.7, 0.28, "#3a2c22", "#ddd6c8");
+    use(function () { return { x: 56.2, y: 6.15 + 1.2, z: 16.4 }; }, function () { return "Get signature — 3B"; }, function () { deliver("holt_3b"); });
+    use(function () { return { x: 51.5, y: 6.15 + 1.2, z: 16.4 }; }, function () { return "3A — check the label"; }, function () { deliver("holt_3a"); });
+    addBox(0.35, 0.08, 0.2, 54.2, 6.3, 15.6, 0x222222, { solid: false });
+  }
+
+  function buildCalder() {
+    const wall = 0xc2b49a;
+    addBox(7, 8, 0.3, 101, 4, -16.2, wall);
+    addBox(7, 8, 0.3, 113, 4, -16.2, wall);
+    addBox(18, 8, 0.3, 107, 4, -30, wall);
+    addBox(0.3, 8, 14, 98.1, 4, -23, wall);
+    addBox(0.3, 8, 14, 115.9, 4, -23, wall);
+    addBox(16, 0.16, 12, 107, 0.08, -23, 0x8a7048, { floor: true, solid: false, rough: 0.95 });
+    addBox(16, 0.16, 12, 107, 3.23, -23, 0x8a7048, { floor: true, solid: false });
+    sign("THE CALDER", 107, 3.6, -15.7, Math.PI, 3.4, 0.42, "#1c1a18", "#f4ecdc");
+    sign("220 MERCER AVENUE", 107, 3.05, -15.7, Math.PI, 2.8, 0.26, "#1c1a18", "#e6dcc8");
+    const lobby = new THREE.PointLight(0xffe2c0, 1.1, 16, 2);
+    lobby.position.set(107, 3.2, -20);
+    scene.add(lobby);
+
+    const door = addBox(2.2, 2.5, 0.1, 107, 1.25, -16.3, 0x9fb4c4, { solid: false });
+    use(function () { return { x: 107, y: 1.3, z: -16.6 }; }, function () { return door.userData.open ? "Close lobby door" : "Enter lobby"; }, function () {
+      door.userData.open = !door.userData.open;
+      click();
+    });
+
+    addBox(3.2, 1.1, 0.8, 103.5, 0.55, -22, 0x4a3428);
+    sign("RECEPTION  /  OVERNIGHT DROPS", 103.5, 1.8, -21.4, Math.PI, 3.2, 0.28, "#2a2218", "#f0e2c4");
+    use(function () { return { x: 103.5, y: 1.1, z: -21.5 }; }, function () { return "Hand to front desk"; }, function () { deliver("calder_desk"); });
+
+    const cab = addBox(1.7, 2.2, 1.7, 112.2, 1.15, -23.2, 0x9aa2aa, { solid: false });
+    elevators[1].mesh = cab;
+    use(function () { return { x: 113.4, y: 1.2, z: -22 }; }, function () { return "Call elevator"; }, function () {
+      elevators[1].target = elevators[1].target === 0 ? 1 : 0;
+      click();
+    }, 1.6);
+    for (let s = 0; s < 10; s++) {
+      addBox(1.2, 0.12, 0.4, 114.2, s * 0.315 + 0.06, -27.4 + s * 0.4, 0xb8aa96, { floor: true, solid: false });
+    }
+    sign("STAIRS", 114.2, 1.3, -20.5, -Math.PI / 2, 1.1, 0.26, "#2a2620", "#eee6d8");
+    addBox(0.7, 0.9, 0.4, 109, 0.5, -19, 0xd8d2c8, { solid: false });
+  }
+
+  function buildShelter() {
+    addBox(2.4, 0.1, 1.2, 30, 2.3, -12.6, 0x3a4048, { solid: false });
+    addBox(0.08, 2.3, 0.08, 28.9, 1.15, -12.6, 0x3a4048);
+    addBox(0.08, 2.3, 0.08, 31.1, 1.15, -12.6, 0x3a4048);
+    sign("BUS", 30, 1.1, -13.3, Math.PI, 0.7, 0.28, "#22220c", "#e6e2a0");
+    const person = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 0.26), mat(0x2a3140, 0.8));
+    body.position.y = 1.15;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.22), mat(0xc4a48a, 0.7));
+    head.position.y = 1.82;
+    person.add(body);
+    person.add(head);
+    person.position.set(30, 0, -12.5);
+    person.rotation.y = 0.15;
+    scene.add(person);
+    person.userData.base = 0.15;
+    window.__shelter = person;
+  }
+
+  let vanMesh;
+  let headL;
+  let headR;
+  function buildVanMesh() {
+    vanMesh = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.9, 2.05), mat(0xd8d2c6, 0.55));
+    body.position.y = 0.95;
+    body.castShadow = true;
+    vanMesh.add(body);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 1.7), new THREE.MeshStandardMaterial({
+      color: 0x9bb0c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.45
+    }));
+    glass.position.set(2.05, 1.35, 0);
+    vanMesh.add(glass);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.4, 0.08), mat(0xc8c2b4, 0.6));
+    door.position.set(-0.4, 0.95, 1.05);
+    vanMesh.add(door);
+    headL = new THREE.SpotLight(0xfff4dc, 0, 28, 0.55, 0.35, 1);
+    headL.position.set(2.2, 0.7, 0.55);
+    headL.target.position.set(12, 0.4, 0.55);
+    vanMesh.add(headL);
+    vanMesh.add(headL.target);
+    headR = new THREE.SpotLight(0xfff4dc, 0, 28, 0.55, 0.35, 1);
+    headR.position.set(2.2, 0.7, -0.55);
+    headR.target.position.set(12, 0.4, -0.55);
+    vanMesh.add(headR);
+    vanMesh.add(headR.target);
+    scene.add(vanMesh);
+    syncVanMesh();
+  }
+
+  function buildCreature() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 2.15, 0.16), mat(0x140e12, 0.95));
+    body.position.y = 1.2;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.08), mat(0x1a1216, 0.9));
+    arm.position.set(0.28, 1.7, 0.05);
+    g.add(body);
+    g.add(arm);
+    g.visible = false;
+    g.position.set(creature.x, 0, creature.z);
+    scene.add(g);
+    creature.mesh = g;
+  }
+
+  let carryMesh;
+  function buildCarry() {
+    carryMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.2), mat(0x2d5a3a, 0.7));
+    carryMesh.position.set(0.28, -0.22, -0.55);
+    carryMesh.visible = false;
+    camera.add(carryMesh);
+    const flash = new THREE.SpotLight(0xfff6e4, 0, 16, 0.45, 0.4, 1);
+    flash.position.set(0.15, -0.05, 0.1);
+    flash.target.position.set(0, 0, -4);
+    camera.add(flash);
+    camera.add(flash.target);
+    camera.userData.flash = flash;
+  }
+
+  function syncVanMesh() {
+    vanMesh.position.set(van.x, 0, van.z);
+    vanMesh.rotation.y = van.yaw + Math.PI / 2;
+    const on = driving ? 6 : 0.4;
+    headL.intensity = on;
+    headR.intensity = on;
+  }
+
+  function vanWorld(fx, rx, y) {
+    const f = fwd(van.yaw);
+    const r = right(van.yaw);
+    return { x: van.x + f.x * fx + r.x * rx, y: y, z: van.z + f.z * fx + r.z * rx };
+  }
+
+  function orderById(id) { return orders.filter(function (o) { return o.id === id; })[0]; }
+
+  function tryPick(id) {
+    const o = orderById(id);
+    if (held) { say("Your hands are full."); return; }
+    if (o.state === "loaded") { say("That one is already in the van."); return; }
+    if (o.state === "delivered") { say("Already delivered."); return; }
+    if (o.state !== "shelf") { say("It is not on the shelf."); return; }
+    held = o;
+    o.state = "carried";
+    o.progress = "carried";
+    say(id === "LP-1042" ? "1042's a small one. Keep it out of the wet if you can." : "Towel set on 1043. Don't stack heavy on it.");
+    refresh();
+  }
+
+  function bothLoaded() {
+    return orders.every(function (o) { return o.state === "loaded" || o.state === "delivered" || (o.state === "carried" && o.progress === "labeled"); });
+  }
+  function allInVan() {
+    return orders.every(function (o) { return o.state === "loaded" || o.state === "delivered"; });
+  }
+  function bothDelivered() {
+    return orders.every(function (o) { return o.state === "delivered"; });
+  }
+
+  function loadHeld() {
+    if (!held) {
+      const ready = orders.filter(function (o) { return o.state === "loaded"; });
+      if (!ready.length) { say("Nothing loaded to take."); return; }
+      const next = ready[0];
+      next.state = "carried";
+      held = next;
+      say("Took " + next.id + " for " + next.addr + ".");
+      refresh();
+      return;
+    }
+    if (held.progress !== "labeled") { say("Scan and label it at the packing counter first."); return; }
+    held.state = "loaded";
+    say(held.id + " loaded.");
+    held = null;
+    if (allInVan()) say("Both parcels showing loaded. Holt first if you follow the sheet. Mercer if you want the hotel lights sooner. Your call.");
+    refresh();
+  }
+
+  function takeSpecific(id) {
+    if (held) { say("Your hands are full."); return; }
+    const o = orderById(id);
+    if (o.state !== "loaded") { say("That slot is empty."); return; }
+    o.state = "carried";
+    held = o;
+    say("Took " + o.id + ". " + o.addr + ".");
+    refresh();
+  }
+
+  function deliver(dest) {
+    if (!held) { say("You need the parcel in hand."); return; }
+    const match = orders.filter(function (o) { return o.dest === dest; })[0];
+    if (!match || held.id !== match.id) {
+      say("That unit isn't on the ticket. You can keep the parcel and check the label.");
+      wrongUntil = performance.now() + 4000;
+      return;
+    }
+    if (held.progress !== "labeled") { say("That parcel has no label. The counter can print one."); return; }
+    if (dest === "holt_3b" && buzzer < 2) { say("The buzzer still sticks. Press it twice."); return; }
+    held.state = "delivered";
+    held = null;
+    if (dest === "holt_3b") say("Thanks. The chain slides. The signature is a scribble.");
+    else say("Front desk takes it without looking up. \"412. We'll send it up.\"");
+    if (bothDelivered()) {
+      glimpseOn = true;
+      if (creature.mesh) creature.mesh.visible = true;
+      say("Lot's open. Park at the bay and hang the board if you're done.");
+    }
+    refresh();
+  }
+
+  function clockIn() {
+    if (!hasClip) {
+      hasClip = true;
+      click();
+      say("Night Depot dispatch. Board's hanging — you have it. Two stops on the opener. Holt Street, then the Calder. Take your time on the first loop.");
+      refresh();
+      return;
+    }
+    if (bothDelivered()) {
+      finishShift();
+      return;
+    }
+    say("You still have stops on the board.");
+  }
+
+  function finishShift() {
+    finished = true;
+    paused = true;
+    driving = false;
+    const done = orders.filter(function (o) { return o.state === "delivered"; }).length;
+    const missed = orders.length - done;
+    document.getElementById("results-body").textContent = "Completed  " + done + "\nMissed  " + missed + "\nReturned  0";
+    document.getElementById("results").hidden = false;
+    say("That's the opener. Hang the clipboard. Leave the keys on the hook.");
+  }
+
+  function dropHeld() {
+    if (!held || driving) return;
+    const o = held;
+    held = null;
+    o.state = "dropped";
+    const mesh = addBox(o.id === "LP-1043" ? 0.46 : 0.28, 0.16, 0.22, player.x + fwd(player.yaw).x * 0.7, player.y + 0.2, player.z + fwd(player.yaw).z * 0.7, o.id === "LP-1043" ? 0xc8c2b8 : 0x2d5a3a, { solid: false });
+    const spot = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, order: o, mesh: mesh };
+    drops.push(spot);
+    refresh();
+  }
+
+  function pointBlocked(x, y, z, rad) {
+    for (let i = 0; i < solids.length; i++) {
+      const s = solids[i];
+      if (x + rad > s.minx && x - rad < s.maxx && z + rad > s.minz && z - rad < s.maxz && y + 1.6 > s.miny && y + 0.2 < s.maxy) return s;
+    }
+    return null;
+  }
+
+  function supportAt(x, z, feet) {
+    let best = 0;
+    for (let i = 0; i < floors.length; i++) {
+      const f = floors[i];
+      if (x > f.minx && x < f.maxx && z > f.minz && z < f.maxz && f.y <= feet + 0.45 && f.y >= best - 0.001) {
+        if (f.y <= feet + 0.45) best = Math.max(best, f.y);
+      }
+    }
+    elevators.forEach(function (e) {
+      if (Math.abs(x - e.x) < 0.85 && Math.abs(z - e.z) < 0.85) best = e.y;
+    });
+    return best;
+  }
+
+  function inElevator() {
+    for (let i = 0; i < elevators.length; i++) {
+      const e = elevators[i];
+      if (Math.abs(player.x - e.x) < 0.8 && Math.abs(player.z - e.z) < 0.8) return e;
+    }
+    return null;
+  }
+
+  function tryMove(dx, dz) {
+    const nx = player.x + dx;
+    if (!pointBlocked(nx, player.y, player.z, 0.32)) player.x = nx;
+    else {
+      const hit = pointBlocked(nx, player.y, player.z, 0.32);
+      if (hit && hit.maxy - player.y > 0 && hit.maxy - player.y <= 0.45 && !pointBlocked(nx, hit.maxy, player.z, 0.32)) {
+        player.x = nx;
+        player.y = hit.maxy;
+      }
+    }
+    const nz = player.z + dz;
+    if (!pointBlocked(player.x, player.y, nz, 0.32)) player.z = nz;
+    else {
+      const hit = pointBlocked(player.x, player.y, nz, 0.32);
+      if (hit && hit.maxy - player.y > 0 && hit.maxy - player.y <= 0.45 && !pointBlocked(player.x, hit.maxy, nz, 0.32)) {
+        player.z = nz;
+        player.y = hit.maxy;
+      }
+    }
+  }
+
+  function vanBlocked(x, z, yaw) {
+    const f = fwd(yaw);
+    const r = right(yaw);
+    const samples = [[1.8, 0.7], [1.8, -0.7], [-1.8, 0.7], [-1.8, -0.7], [0, 0]];
+    for (let i = 0; i < samples.length; i++) {
+      const wx = x + f.x * samples[i][0] + r.x * samples[i][1];
+      const wz = z + f.z * samples[i][0] + r.z * samples[i][1];
+      if (pointBlocked(wx, 0.2, wz, 0.2)) return true;
+    }
+    return false;
+  }
+
+  function los(x1, z1, x2, z2) {
+    const dist = Math.hypot(x2 - x1, z2 - z1);
+    const steps = Math.max(1, Math.ceil(dist / 0.45));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (pointBlocked(x1 + (x2 - x1) * t, 0.4, z1 + (z2 - z1) * t, 0.05)) return false;
+    }
+    return true;
+  }
+
+  function updateCreature(dt) {
+    if (!glimpseOn || !creature.mesh) return;
+    creature.mesh.visible = true;
+    creature.cool -= dt;
+    const goal = patrol[creature.index];
+    let tx = goal.x;
+    let tz = goal.z;
+    const seen = !driving && los(creature.x, creature.z, player.x, player.z) && Math.hypot(player.x - creature.x, player.z - creature.z) < 14;
+    if (seen) { tx = player.x; tz = player.z; }
+    const dx = tx - creature.x;
+    const dz = tz - creature.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const speed = seen ? 2.1 : 1.25;
+    creature.x += (dx / len) * speed * dt;
+    creature.z += (dz / len) * speed * dt;
+    if (!seen && len < 0.4) creature.index = (creature.index + 1) % patrol.length;
+    creature.mesh.position.set(creature.x, 0, creature.z);
+    creature.mesh.rotation.y = Math.atan2(dx, dz);
+    const pd = Math.hypot(player.x - creature.x, player.z - creature.z);
+    if (!driving && seen && pd < 1.15 && creature.cool <= 0) {
+      player.x = 0;
+      player.y = 0;
+      player.z = 4.2;
+      player.yaw = Math.PI;
+      creature.x = 8;
+      creature.z = 46;
+      creature.cool = 4;
+      thud();
+      say("You come to by the loading bay. The board still has your stops.");
+    }
+  }
+
+  function nearestUse() {
+    const cp = camera.position;
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    let best = null;
+    let bestD = 99;
+    for (let i = 0; i < uses.length; i++) {
+      const u = uses[i];
+      const p = u.pos();
+      const dx = p.x - cp.x;
+      const dy = p.y - cp.y;
+      const dz = p.z - cp.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > u.near) continue;
+      const dot = (dx * dir.x + dy * dir.y + dz * dir.z) / (dist || 1);
+      if (dot < 0.25) continue;
+      if (dist < bestD) { best = u; bestD = dist; }
+    }
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i];
+      const dist = Math.hypot(d.x - cp.x, d.y - cp.y, d.z - cp.z);
+      if (dist < 1.8 && dist < bestD) {
+        best = {
+          prompt: function () { return "Pick up parcel"; },
+          act: function () {
+            if (held) { say("Your hands are full."); return; }
+            held = d.order;
+            held.state = "carried";
+            scene.remove(d.mesh);
+            drops.splice(i, 1);
+            refresh();
+          }
+        };
+        bestD = dist;
+      }
+    }
+    return best;
+  }
+
+  function vanNear() {
+    return Math.hypot(player.x - van.x, player.z - van.z) < 3.4;
+  }
+
+  function enterVan() {
+    if (driving) {
+      driving = false;
+      const r = right(van.yaw);
+      player.x = van.x + r.x * 1.8;
+      player.z = van.z + r.z * 1.8;
+      player.y = supportAt(player.x, player.z, 0);
+      player.yaw = van.yaw;
+      lookYaw = 0;
+      lookPitch = 0;
+      van.speed = 0;
+      return;
+    }
+    if (!vanNear()) { say("The van is over by the loading bay."); return; }
+    driving = true;
+    lookYaw = 0;
+    lookPitch = 0;
+    if (allInVan() && !bothDelivered()) {
+      say("Drive to 14 Holt Street. Notes say the buzzer sticks — two presses.");
+    }
+    refresh();
+  }
+
+  function mark(o) {
+    if (o.state === "delivered") return "[x] delivered";
+    if (o.state === "loaded") return "[x] loaded";
+    if (o.progress === "labeled") return "[x] labeled";
+    if (o.progress === "scanned") return "[x] scanned";
+    if (o.state === "carried" || o.state === "dropped") return "[x] picked";
+    return "[ ] pick";
+  }
+
+  function clipboardHtml() {
+    let body = "<div class=\"paper\"><div class=\"clip-top\"></div><h3>NIGHT DEPOT · OVERNIGHT · CLIP 19</h3>";
+    orders.forEach(function (o) {
+      body += "<div class=\"order\"><strong>ORDER " + o.id + "</strong><br>" +
+        o.item + " · " + o.brand + " · x1<br>" +
+        o.loc + "<br><span class=\"mark\">" + mark(o) + "</span><br>" +
+        "TO: " + o.who + "<br>" + o.addr + "<br>" + o.building + " · Fl." + o.floor + " · " + o.unit +
+        "<br><span class=\"muted\">Notes: " + o.notes + "</span></div>";
+    });
+    body += "<div class=\"muted\">Radio if a stop isn't as written. Hang the board at clock-out.</div></div>";
+    return body;
+  }
+
+  function refresh() {
+    const now = performance.now();
+    if (now < wrongUntil) hud.objective.textContent = "Wrong stop. Check the label on the clipboard.";
+    else if (!hasClip && now < objectiveAt) hud.objective.textContent = "";
+    else if (!hasClip) hud.objective.textContent = "Clock in at the time clock. Your clipboard is hanging beside it.";
+    else if (bothDelivered()) hud.objective.textContent = "Return to Night Depot. Park at the bay and clock out.";
+    else {
+      const shelf = orders.filter(function (o) { return o.state === "shelf" || o.state === "dropped"; })[0];
+      const hands = orders.filter(function (o) { return o.state === "carried"; })[0];
+      if (shelf) hud.objective.textContent = "Pick " + shelf.item + "  " + shelf.loc + "  (" + shelf.id + ")";
+      else if (hands && hands.progress === "carried") hud.objective.textContent = "Scan the item at the packing counter, then print a label.";
+      else if (hands && hands.progress === "scanned") hud.objective.textContent = "Print a label at the packing counter.";
+      else if (hands && hands.progress === "labeled") hud.objective.textContent = "Load the labeled parcel. Sliding door on the curb side.";
+      else {
+        const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
+        hud.objective.textContent = next ? "Deliver " + next.id + " — " + next.addr + ", " + next.building + " " + next.unit : "Return to Night Depot and clock out.";
+      }
+    }
+    hud.carry.textContent = held ? "Carrying  " + held.item : "";
+    if (carryMesh) {
+      carryMesh.visible = !!held && !driving;
+      if (held) {
+        const big = held.id === "LP-1043";
+        carryMesh.scale.set(big ? 1.7 : 1, big ? 1.5 : 1, big ? 1.4 : 1);
+        carryMesh.material.color.set(big ? 0xc8c2b8 : 0x2d5a3a);
+      }
+    }
+    if (hasClip && clipUp) {
+      hud.clip.hidden = false;
+      hud.clip.className = clipLarge ? "large" : "";
+      hud.clip.innerHTML = clipboardHtml();
+    } else hud.clip.hidden = true;
+
+    if (driving) {
+      const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
+      hud.dash.hidden = false;
+      hud.dash.textContent = next
+        ? "ROUTE\n" + next.id + "  " + next.addr + "\n" + next.building + "  " + next.unit + "\n" + next.notes
+        : "ROUTE\nNight Depot\nLoading bay";
+    } else hud.dash.hidden = true;
+  }
+
+  function applySettings() {
+    document.documentElement.style.setProperty("--text", (16 * textScale) + "px");
+    renderer.toneMappingExposure = parseFloat(document.getElementById("bright").value);
+  }
+
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem("lastparcel-settings") || "{}");
+      if (s.sens) sens = s.sens;
+      if (s.text) textScale = s.text;
+      if (s.bright) document.getElementById("bright").value = s.bright;
+      if (s.bob === false) bobEnabled = false;
+      if (s.subs === false) subtitles = false;
+    } catch (e) { /* keep defaults */ }
+    document.getElementById("sens").value = sens;
+    document.getElementById("textSize").value = textScale;
+    document.getElementById("bob").checked = bobEnabled;
+    document.getElementById("subs").checked = subtitles;
+    applySettings();
+  }
+
+  function saveSettings() {
+    sens = parseFloat(document.getElementById("sens").value);
+    textScale = parseFloat(document.getElementById("textSize").value);
+    bobEnabled = document.getElementById("bob").checked;
+    subtitles = document.getElementById("subs").checked;
+    localStorage.setItem("lastparcel-settings", JSON.stringify({
+      sens: sens, text: textScale, bright: document.getElementById("bright").value, bob: bobEnabled, subs: subtitles
+    }));
+    applySettings();
+  }
+
+  ["textSize", "sens", "bright", "bob", "subs"].forEach(function (id) {
+    document.getElementById(id).addEventListener("input", saveSettings);
+    document.getElementById(id).addEventListener("change", saveSettings);
+  });
+
+  function wireVanUses() {
+    use(function () { return vanWorld(-2.2, 0.55, 1); }, function () {
+      const o = orderById("LP-1042");
+      if (held && held.id === "LP-1042") return "Load LP-1042";
+      if (o.state === "loaded") return "Take LP-1042";
+      return "Sliding door";
+    }, function () {
+      if (held && held.id === "LP-1042") loadHeld();
+      else if (!held) takeSpecific("LP-1042");
+      else loadHeld();
+    }, 2.4);
+    use(function () { return vanWorld(-2.2, -0.55, 1); }, function () {
+      const o = orderById("LP-1043");
+      if (held && held.id === "LP-1043") return "Load LP-1043";
+      if (o.state === "loaded") return "Take LP-1043";
+      return "Sliding door";
+    }, function () {
+      if (held && held.id === "LP-1043") loadHeld();
+      else if (!held) takeSpecific("LP-1043");
+      else loadHeld();
+    }, 2.4);
+  }
+
+  document.getElementById("begin").addEventListener("click", function () {
+    started = true;
+    objectiveAt = performance.now() + 8000;
+    document.getElementById("start").hidden = true;
+    hud.hud.hidden = false;
+    ac();
+    canvas.requestPointerLock();
+    refresh();
+  });
+  document.getElementById("resume").addEventListener("click", function () {
+    paused = false;
+    document.getElementById("pause").hidden = true;
+    canvas.requestPointerLock();
+  });
+  document.getElementById("again").addEventListener("click", function () { location.reload(); });
+
+  canvas.addEventListener("click", function () {
+    if (started && !paused && !finished) canvas.requestPointerLock();
+  });
+
+  document.addEventListener("mousemove", function (e) {
+    if (document.pointerLockElement !== canvas || paused) return;
+    const s = sens * (clipUp ? 0.45 : 1);
+    if (driving) {
+      lookYaw = Math.max(-0.9, Math.min(0.9, lookYaw - e.movementX * 0.0022 * s));
+      lookPitch = Math.max(-0.45, Math.min(0.4, lookPitch - e.movementY * 0.0022 * s));
+    } else {
+      player.yaw -= e.movementX * 0.0022 * s;
+      player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch - e.movementY * 0.0022 * s));
+    }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    keys[e.code] = true;
+    if (!started) return;
+    if (e.code === "Escape") {
+      if (finished) return;
+      paused = !paused;
+      document.getElementById("pause").hidden = !paused;
+      if (paused) document.exitPointerLock();
+      e.preventDefault();
+    }
+    if (paused) return;
+    if (e.code === "KeyC" && hasClip && !driving) { clipUp = !clipUp; if (!clipUp) clipLarge = false; click(); }
+    if (e.code === "Tab") { if (hasClip) { clipUp = true; clipLarge = true; } e.preventDefault(); }
+    if (e.code === "KeyE") {
+      const u = nearestUse();
+      if (u) u.act();
+      else if (!driving && vanNear()) say("F gets you in. E on the rear door loads or unloads.");
+    }
+    if (e.code === "KeyF") enterVan();
+    if (e.code === "KeyG") dropHeld();
+    if (e.code === "KeyQ") {
+      flashlightOn = !flashlightOn;
+      camera.userData.flash.intensity = flashlightOn ? 3.2 : 0;
+    }
+  });
+  document.addEventListener("keyup", function (e) {
+    keys[e.code] = false;
+    if (e.code === "Tab") clipLarge = false;
+  });
+
+  window.addEventListener("resize", function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  buildWorld();
+  wireVanUses();
+  loadSettings();
+
+  let wrongUntil = 0;
+  let foot = 0;
+  let shelterSaid = false;
+  const clock = new THREE.Clock();
+
+  function frame() {
+    requestAnimationFrame(frame);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const receipt = scene.getObjectByName("receipt");
+    if (receipt && performance.now() < 20000) {
+      receipt.position.x = -1.4 + Math.sin(performance.now() / 500) * 0.9;
+      receipt.position.z = 2.2 + Math.cos(performance.now() / 700) * 0.4;
+      receipt.rotation.y = performance.now() / 400;
+    }
+
+    elevators.forEach(function (e) {
+      const goal = e.target * e.rise;
+      const prev = e.y;
+      e.y += Math.sign(goal - e.y) * Math.min(Math.abs(goal - e.y), 1.4 * dt);
+      if (e.mesh) e.mesh.position.y = e.y + 1.15;
+      if (inElevator() === e) player.y += e.y - prev;
+    });
+
+    const shelter = window.__shelter;
+    if (shelter) {
+      const d = Math.hypot(van.x - 30, van.z + 12.5);
+      const aim = d < 18 ? Math.atan2(van.x - 30, van.z + 12.5) : shelter.userData.base;
+      const clamped = shelter.userData.base + Math.max(-0.55, Math.min(0.55, aim - shelter.userData.base));
+      shelter.rotation.y += (clamped - shelter.rotation.y) * Math.min(1, dt * 1.4);
+      if (!shelterSaid && driving && d < 10) {
+        shelterSaid = true;
+        say("Someone under the shelter watches the van go by. Shoulders still face the road.");
+      }
+    }
+
+    if (started && !paused && !finished) {
+      if (driving) {
+        let throttle = 0;
+        if (keys.KeyW || keys.ArrowUp) throttle += 1;
+        if (keys.KeyS || keys.ArrowDown) throttle -= 1;
+        let steer = 0;
+        if (keys.KeyA || keys.ArrowLeft) steer += 1;
+        if (keys.KeyD || keys.ArrowRight) steer -= 1;
+        const brake = keys.ShiftLeft || keys.ShiftRight;
+        if (brake) van.speed *= Math.max(0, 1 - 8 * dt);
+        else van.speed += throttle * 16 * dt;
+        van.speed *= Math.max(0, 1 - 0.8 * dt);
+        van.speed = Math.max(-7, Math.min(16, van.speed));
+        van.yaw += steer * (0.5 + Math.min(Math.abs(van.speed), 10) / 10) * 1.3 * dt * Math.sign(van.speed || 1);
+        const f = fwd(van.yaw);
+        const nx = van.x + f.x * van.speed * dt;
+        const nz = van.z + f.z * van.speed * dt;
+        if (!vanBlocked(nx, nz, van.yaw)) { van.x = nx; van.z = nz; }
+        else van.speed *= 0.4;
+        const r = right(van.yaw);
+        const eye = vanWorld(0.7, -0.35, 1.55);
+        camera.position.set(eye.x, eye.y, eye.z);
+        camera.rotation.y = van.yaw + lookYaw;
+        camera.rotation.x = lookPitch;
+        camera.rotation.z = 0;
+      } else {
+        let mx = 0;
+        let mz = 0;
+        if (keys.ArrowLeft) player.yaw += 1.6 * dt * sens;
+        if (keys.ArrowRight) player.yaw -= 1.6 * dt * sens;
+        if (keys.ArrowUp) player.pitch = Math.min(1.2, player.pitch + 1.2 * dt);
+        if (keys.ArrowDown) player.pitch = Math.max(-1.2, player.pitch - 1.2 * dt);
+        const speed = (keys.ShiftLeft || keys.ShiftRight) && !held ? 5.4 : held ? 3.1 : 3.8;
+        const f = fwd(player.yaw);
+        const r = right(player.yaw);
+        const allow = clipLarge ? 0 : 1;
+        if (keys.KeyW) { mx += f.x; mz += f.z; }
+        if (keys.KeyS) { mx -= f.x; mz -= f.z; }
+        if (keys.KeyA) { mx -= r.x; mz -= r.z; }
+        if (keys.KeyD) { mx += r.x; mz += r.z; }
+        const mag = Math.hypot(mx, mz);
+        if (mag > 0 && allow) {
+          tryMove((mx / mag) * speed * dt, (mz / mag) * speed * dt);
+          if (bobEnabled) {
+            bobTime += dt * speed;
+            bob = Math.sin(bobTime * 2.2) * 0.045;
+            foot -= dt;
+            if (foot <= 0) { tone(140, 0.04, "sine", 0.02); foot = held ? 0.55 : 0.42; }
+          }
+        } else bob += (0 - bob) * Math.min(1, dt * 8);
+        const elev = inElevator();
+        if (!elev) {
+          const ground = supportAt(player.x, player.z, player.y);
+          if (player.y > ground + 0.02) {
+            player.vy -= 20 * dt;
+            player.y += player.vy * dt;
+            if (player.y < ground) { player.y = ground; player.vy = 0; }
+          } else { player.y = ground; player.vy = 0; }
+        }
+        camera.position.set(player.x, player.y + 1.62 + bob, player.z);
+        camera.rotation.y = player.yaw;
+        camera.rotation.x = player.pitch;
+        camera.rotation.z = 0;
+        if (clipUp) camera.fov += (58 - camera.fov) * Math.min(1, dt * 8);
+        else camera.fov += (72 - camera.fov) * Math.min(1, dt * 8);
+        camera.updateProjectionMatrix();
+      }
+
+      const door = scene.children.filter(function (m) { return m.userData && m.userData.open != null && m.geometry; });
+      scene.traverse(function (obj) {
+        if (obj.userData && obj.userData.open != null && obj.geometry && obj.geometry.type === "BoxGeometry") {
+          const target = obj.userData.open ? 1.2 : 0;
+          obj.rotation.y += (target - obj.rotation.y) * Math.min(1, dt * 6);
+        }
+      });
+
+      updateCreature(dt);
+      if (bothDelivered() && !returnBeat && player.z > 13 && !driving) {
+        returnBeat = true;
+        thud();
+        say("A box somewhere in the back just moved.");
+      }
+    }
+
+    syncVanMesh();
+    const u = !driving && started && !paused ? nearestUse() : null;
+    let prompt = "";
+    if (u) prompt = u.prompt();
+    else if (!driving && vanNear() && started) prompt = "F drive";
+    hud.prompt.textContent = prompt;
+    hud.prompt.style.display = prompt ? "block" : "none";
+    if (subtitles && radioText && performance.now() < radioUntil) hud.radio.textContent = "Dispatch  ·  " + radioText;
+    else hud.radio.textContent = "";
+    if (started) refresh();
+    renderer.render(scene, camera);
+  }
+
+  frame();
+})();
