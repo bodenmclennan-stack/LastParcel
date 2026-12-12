@@ -14,10 +14,11 @@
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x07080d);
-  scene.fog = new THREE.FogExp2(0x0b0d14, 0.02);
+  scene.fog = new THREE.FogExp2(0x0b0d14, 0.012);
 
-  const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 180);
+  const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.08, 220);
   camera.rotation.order = "YXZ";
+  camera.up.set(0, 1, 0);
   scene.add(camera);
 
   const solids = [];
@@ -87,6 +88,10 @@
   let bobEnabled = true;
   let subtitles = true;
   let textScale = 1;
+  let rainAmt = 0;
+  let weatherT = 8;
+  let rainGain = null;
+  let rainPoints = null;
 
   const creature = { x: 0, z: 39, mesh: null, index: 0, cool: 0 };
   const patrol = [
@@ -222,7 +227,7 @@
     moon.shadow.camera.bottom = -40;
     scene.add(moon);
 
-    const lamp = new THREE.SpotLight(0xffe2b0, 18, 28, 0.85, 0.4, 1);
+    const lamp = new THREE.SpotLight(0xffe8c4, 46, 48, 1.05, 0.35, 1);
     lamp.position.set(0.2, 5.2, 11.2);
     lamp.target.position.set(0.2, 0, 8);
     scene.add(lamp);
@@ -254,17 +259,69 @@
     buildVanMesh();
     buildCreature();
     buildCarry();
+    buildRain();
+  }
+
+  function buildRain() {
+    const n = 700;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 36;
+      pos[i * 3 + 1] = Math.random() * 16;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 36;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    rainPoints = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: 0xb7c3d0, size: 0.035, transparent: true, opacity: 0, depthWrite: false
+    }));
+    rainPoints.frustumCulled = false;
+    scene.add(rainPoints);
+  }
+
+  function carton(w, h, d, x, y, z, color) {
+    return addBox(w, h, d, x, y, z, color, { solid: false, noShadow: true });
+  }
+
+  function stockRack(x, z, seed) {
+    const tall = 6.15;
+    [[-1.15, -0.38], [1.15, -0.38], [-1.15, 0.38], [1.15, 0.38]].forEach(function (p) {
+      addBox(0.07, tall, 0.07, x + p[0], tall / 2, z + p[1], 0xb7c0c8);
+    });
+    addBox(0.06, tall * 0.72, 0.04, x, tall * 0.55, z - 0.38, 0x9aa3ab, { solid: false });
+    const levels = [0.5, 1.65, 2.8, 3.95, 5.15];
+    const colors = [0xc4a574, 0x8d9a78, 0xb7b1a4, 0x6e7c8a, 0xd2c4a2, 0x8a5a42, 0x4e6a58];
+    levels.forEach(function (y, li) {
+      addBox(2.35, 0.05, 0.78, x, y, z, 0x6d5a40, { solid: false });
+      const n = 2 + ((seed + li) % 2);
+      for (let i = 0; i < n; i++) {
+        const bw = 0.46 + ((seed + i + li) % 3) * 0.14;
+        const bh = 0.26 + ((seed + li) % 3) * 0.1;
+        const bd = 0.42 + ((seed + i) % 2) * 0.1;
+        carton(bw, bh, bd, x - 0.62 + i * 0.62, y + 0.025 + bh / 2, z, colors[(seed + li + i) % colors.length]);
+      }
+    });
   }
 
   function buildWarehouse() {
-    const wallC = 0x2c3138;
-    addBox(36, 0.2, 40, 0, 0.1, 32, 0x3a3e46, { floor: true, solid: false, rough: 0.9 });
-    addBox(15, 5, 0.3, -10.2, 2.5, 12, wallC);
-    addBox(15, 5, 0.3, 10.2, 2.5, 12, wallC);
-    addBox(36, 5, 0.3, 0, 2.5, 52, wallC);
-    addBox(0.3, 5, 40, -18, 2.5, 32, wallC);
-    addBox(0.3, 5, 40, 18, 2.5, 32, wallC);
-    addBox(36, 0.2, 40, 0, 5.1, 32, 0x22262c, { solid: false });
+    const wallC = 0x3a4048;
+    const wallH = 7.5;
+    addBox(36, 0.2, 40, 0, 0.1, 32, 0x8a8e94, { floor: true, solid: false, rough: 0.82 });
+    addBox(15, wallH, 0.3, -10.2, wallH / 2, 12, wallC);
+    addBox(15, wallH, 0.3, 10.2, wallH / 2, 12, wallC);
+    addBox(36, wallH, 0.3, 0, wallH / 2, 52, wallC);
+    addBox(0.3, wallH, 40, -18, wallH / 2, 32, wallC);
+    addBox(0.3, wallH, 40, 18, wallH / 2, 32, wallC);
+    addBox(36, 0.18, 40, 0, 7.55, 32, 0x2a2e34, { solid: false });
+    for (let beam = 0; beam < 5; beam++) {
+      addBox(36, 0.12, 0.18, 0, 7.2, 16 + beam * 8, 0x5c656e, { solid: false });
+    }
+
+    const entry = addBox(8, 0.08, 0.45, 0, 4.4, 13.4, 0xf7f9ff, { solid: false, noShadow: true });
+    entry.material = new THREE.MeshBasicMaterial({ color: 0xf4f7ff });
+    const entryL = new THREE.PointLight(0xeef3ff, 10, 16, 1.3);
+    entryL.position.set(0, 4.8, 14.2);
+    scene.add(entryL);
 
     const door = addBox(1.4, 2.4, 0.12, 0, 1.2, 12.15, 0x6a5a48, { solid: false });
     door.name = "personnel";
@@ -309,56 +366,128 @@
     addBox(3, 2.2, 2.4, -13, 1.1, 15.5, 0x3a342c, { solid: false });
     sign("BREAK", -13, 2.4, 16.6, 0, 1.2, 0.28, "#2a241c", "#e6d2b0");
 
+    const whFill = new THREE.HemisphereLight(0xf2f6ff, 0x3a342c, 0.2);
+    scene.add(whFill);
+    window.__whFill = whFill;
+
     for (let aisle = 1; aisle <= 8; aisle++) {
-      const z = 18 + (aisle - 1) * 3.7;
+      const z = 18.5 + (aisle - 1) * 3.85;
       const zone = aisle <= 4 ? "A" : "B";
-      sign("AISLE " + String(aisle).padStart(2, "0") + "   ZONE " + zone, -16.4, 2.2, z, Math.PI / 2, 2.8, 0.36, "#2a2614", "#f0d878");
-      [-12, -8, 8, 12].forEach(function (x) {
-        addBox(2.6, 2.6, 0.9, x, 1.3, z, 0x4a525c);
-        addBox(2.4, 0.08, 0.7, x, 0.6, z, 0x5c656e, { solid: false });
-        addBox(2.4, 0.08, 0.7, x, 1.35, z, 0x5c656e, { solid: false });
-        addBox(2.4, 0.08, 0.7, x, 2.1, z, 0x5c656e, { solid: false });
+      sign("AISLE " + String(aisle).padStart(2, "0"), -16.2, 5.6, z, Math.PI / 2, 1.6, 0.55, "#8e1e1e", "#f4f4f4");
+      sign("ZONE " + zone, -16.2, 4.7, z, Math.PI / 2, 1.2, 0.32, "#1c1c1c", "#f0d878");
+      addBox(28, 0.02, 0.07, 0, 0.22, z, 0xe0b84a, { solid: false, noShadow: true });
+      [-12, -8, 8, 12].forEach(function (x, ri) {
+        stockRack(x, z, aisle * 5 + ri);
       });
-      const strip = new THREE.PointLight(0xc5d4ff, 0.35, 8, 2);
-      strip.position.set(0, 4.4, z);
+      [-10, 0, 10].forEach(function (x, k) {
+        const dead = aisle === 8 && k === 2;
+        const tube = addBox(3.4, 0.07, 0.22, x, 6.95, z, dead ? 0x2a2e34 : 0xf7f9ff, { solid: false, noShadow: true });
+        if (!dead) tube.material = new THREE.MeshBasicMaterial({ color: 0xf4f7ff });
+      });
+      const strip = new THREE.PointLight(0xf4f7ff, aisle === 6 ? 5 : 12, 22, 1.2);
+      strip.position.set(0, 6.4, z);
       scene.add(strip);
+      if (aisle === 6) window.__flicker = strip;
+      const side = new THREE.PointLight(0xe7eeff, 6, 14, 1.4);
+      side.position.set(aisle % 2 === 0 ? -7 : 7, 5.2, z);
+      scene.add(side);
     }
 
-    const batZ = 18 + 6 * 3.7;
-    const towZ = 18 + 1 * 3.7;
-    addBox(0.28, 0.16, 0.2, 8, 1.5, batZ + 0.55, 0x2d5a3a, { solid: false, emit: 0x143020 });
-    sign("Zone B → Aisle 07 → Rack 03 → Shelf C → Bin 02\nNorthcell AA Batteries", 8, 1.9, batZ + 0.7, 0, 2.4, 0.55, "#201c14", "#f3e6c0");
-    use(function () { return { x: 8, y: 1.4, z: batZ + 0.9 }; }, function () { return "Take stock  Zone B → Aisle 07 → Rack 03 → Shelf C → Bin 02"; }, function () { tryPick("LP-1042"); });
+    const batZ = 18.5 + 6 * 3.85;
+    const towZ = 18.5 + 1 * 3.85;
+    const shelfC = 2.8;
+    const shelfB = 1.65;
+    const bat = carton(0.34, 0.22, 0.28, 8, shelfC + 0.14, batZ, 0x2d5a3a);
+    bat.material.emissive = new THREE.Color(0x143020);
+    bat.material.emissiveIntensity = 0.4;
+    orderById("LP-1042").mesh = bat;
+    sign("C  ·  BIN 02\nAA BATTERIES", 6.7, shelfC + 0.45, batZ, -Math.PI / 2, 1.15, 0.42, "#201c14", "#f3e6c0");
+    use(function () { return { x: 8, y: shelfC + 0.2, z: batZ }; }, function () { return "Take stock  Zone B → Aisle 07 → Rack 03 → Shelf C → Bin 02"; }, function () { tryPick("LP-1042"); }, 2.6);
 
-    addBox(0.45, 0.28, 0.36, -12, 1.15, towZ + 0.55, 0xc8c2b8, { solid: false });
-    sign("Zone A → Aisle 02 → Rack 01 → Shelf B → Bin 04\nHarborfold Bath Towels", -12, 1.7, towZ + 0.7, 0, 2.4, 0.55, "#201c14", "#f3e6c0");
-    use(function () { return { x: -12, y: 1.2, z: towZ + 0.9 }; }, function () { return "Take stock  Zone A → Aisle 02 → Rack 01 → Shelf B → Bin 04"; }, function () { tryPick("LP-1043"); });
+    const tow = carton(0.52, 0.3, 0.4, -12, shelfB + 0.18, towZ, 0xd8d2c6);
+    orderById("LP-1043").mesh = tow;
+    sign("B  ·  BIN 04\nBATH TOWELS", -10.7, shelfB + 0.5, towZ, Math.PI / 2, 1.15, 0.42, "#201c14", "#f3e6c0");
+    use(function () { return { x: -12, y: shelfB + 0.2, z: towZ }; }, function () { return "Take stock  Zone A → Aisle 02 → Rack 01 → Shelf B → Bin 04"; }, function () { tryPick("LP-1043"); }, 2.6);
 
-    for (let i = 0; i < 4; i++) {
-      const light = new THREE.PointLight(0xfff1d2, 0.6, 14, 2);
-      light.position.set(-8 + i * 6, 4.6, 20);
-      scene.add(light);
+    addBox(1.15, 0.08, 0.62, 3.2, 0.16, 17.2, 0x24282c);
+    addBox(0.1, 0.9, 0.42, 3.55, 0.6, 17.2, 0xe2a31a, { solid: false });
+    addBox(0.06, 0.55, 0.06, 2.55, 0.55, 17.2, 0x1a1a1a, { solid: false });
+
+    const counterLamp = new THREE.PointLight(0xffe2b0, 4.5, 10, 1.6);
+    counterLamp.position.set(6.5, 3.2, 15);
+    scene.add(counterLamp);
+  }
+
+  function wallWindows(cx, cz, face, seed) {
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 2; c++) {
+        const lit = (r + c + seed) % 3 !== 1;
+        const win = addBox(0.72, 0.95, 0.06, cx + (c - 0.5) * 1.7, 2.1 + r * 2.15, cz + face, lit ? 0xffe6c4 : 0x161410, { solid: false, noShadow: true, emit: lit ? 0xffc890 : 0 });
+        if (lit) win.material.emissiveIntensity = 0.9;
+      }
+    }
+  }
+
+  function streetlight(x, z) {
+    addBox(0.1, 5.4, 0.1, x, 2.7, z, 0x2c3136);
+    addBox(0.9, 0.06, 0.28, x, 5.35, z, 0x3a4046, { solid: false });
+    const head = addBox(0.7, 0.06, 0.22, x, 5.28, z, 0xfff3d2, { solid: false, noShadow: true });
+    head.material = new THREE.MeshBasicMaterial({ color: 0xfff6df });
+    const pl = new THREE.PointLight(0xffe0b0, 3.4, 22, 1.6);
+    pl.position.set(x, 5.0, z);
+    scene.add(pl);
+  }
+
+  function cityBlock(b) {
+    addBox(b.w, b.h, b.d, b.x, b.h / 2, b.z, b.c, { solid: false });
+    addBox(b.w + 0.2, 0.18, b.d + 0.2, b.x, b.h + 0.08, b.z, b.roof || 0x24262c, { solid: false });
+    const cols = Math.min(4, Math.max(2, Math.round(b.w / 2.4)));
+    const rows = Math.min(5, Math.max(2, Math.round(b.h / 2.6)));
+    const faceZ = b.z + b.face * (b.d / 2 + 0.05);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const lit = ((r * 5 + c * 3 + Math.abs(Math.floor(b.x))) % 4) !== 0;
+        const wx = b.x + (c - (cols - 1) / 2) * (b.w * 0.72 / Math.max(1, cols - 1 || 1));
+        const wy = 1.5 + r * ((b.h - 2.2) / rows);
+        const win = addBox(0.58, 0.74, 0.05, wx, wy, faceZ, lit ? 0xffe2b4 : 0x121820, { solid: false, noShadow: true, emit: lit ? 0xffb878 : 0 });
+        if (lit) win.material.emissiveIntensity = 0.9;
+      }
+    }
+    if (b.shop) {
+      addBox(b.w * 0.85, 0.08, 1.3, b.x, 2.5, b.z + b.face * (b.d / 2 + 0.55), b.awning || 0x6a2830, { solid: false });
     }
   }
 
   function buildRoad() {
-    addBox(180, 0.08, 8, 80, 0.04, -8, 0x1a1c22, { rough: 0.38, floor: true, solid: false });
-    for (let i = 0; i < 16; i++) {
-      const x = 6 + i * 10;
-      addBox(0.15, 4.2, 0.15, x, 2.1, -13.6, 0x22262c);
-      const pl = new THREE.PointLight(0xffc48a, 0.9, 16, 2);
-      pl.position.set(x, 4.3, -13.4);
-      scene.add(pl);
-      addBox(1.6, 0.08, 0.5, x, 0.06, -8, 0xd8d2c4, { solid: false });
+    addBox(180, 0.08, 8, 80, 0.04, -8, 0x1a1c22, { rough: 0.55, floor: true, solid: false });
+    addBox(180, 0.02, 0.12, 80, 0.07, -12.05, 0xc8c2b0, { solid: false, noShadow: true });
+    addBox(180, 0.02, 0.12, 80, 0.07, -3.95, 0xc8c2b0, { solid: false, noShadow: true });
+    for (let i = 0; i < 14; i++) {
+      addBox(1.5, 0.015, 0.18, 8 + i * 11, 0.09, -8, 0xd8d2c4, { solid: false, noShadow: true });
+    }
+    for (let i = 0; i < 7; i++) {
+      const x = 18 + i * 22;
+      streetlight(x, -13.4);
+      streetlight(x, -2.6);
     }
     sign("HOLT ST  →", 40, 2.5, -5.2, Math.PI, 2.2, 0.36, "#1a1a1a", "#f4f0e4");
     sign("MERCER AVE  →", 92, 2.5, -5.2, Math.PI, 2.6, 0.36, "#1a1a1a", "#f4f0e4");
     sign("NIGHT DEPOT", 14, 2.2, -4.6, 0, 2.2, 0.32, "#241e10", "#e6c86a");
-    for (let b = 0; b < 8; b++) {
-      const x = 24 + b * 14;
-      addBox(6, 9, 5, x, 4.5, -24, 0x2a241e, { solid: false });
-      if (b % 2 === 0) addBox(1.1, 0.7, 0.1, x, 5.5, -21.4, 0xffd2a0, { solid: false, emit: 0xffb060 });
-    }
+    [
+      { x: 28, z: -28, w: 10, h: 8, d: 7, c: 0x4a3c34, face: -1, shop: true, awning: 0x6e2430 },
+      { x: 42, z: -32, w: 6, h: 15, d: 6, c: 0x2a3140, face: -1, roof: 0x1c2028 },
+      { x: 56, z: -27, w: 8, h: 6, d: 6, c: 0x5a463c, face: -1, shop: true, awning: 0x243048 },
+      { x: 72, z: -31, w: 7, h: 11, d: 6, c: 0x343c48, face: -1 },
+      { x: 86, z: -26, w: 9, h: 5.5, d: 6, c: 0x3e342c, face: -1 },
+      { x: 126, z: -30, w: 8, h: 12, d: 7, c: 0x2e343c, face: -1 },
+      { x: 140, z: -27, w: 11, h: 7, d: 6, c: 0x3a3030, face: -1, shop: true, awning: 0x3a3028 },
+      { x: 156, z: -32, w: 6, h: 9, d: 5, c: 0x2c2824, face: -1 },
+      { x: 32, z: 2.2, w: 8, h: 6.5, d: 5, c: 0x52463c, face: 1, shop: true, awning: 0x6a3038 },
+      { x: 78, z: 1.6, w: 7, h: 8, d: 5, c: 0x3a4440, face: 1 },
+      { x: 94, z: 2.4, w: 6, h: 4.8, d: 5, c: 0x5c4a3c, face: 1 },
+      { x: 132, z: 1.4, w: 9, h: 10, d: 6, c: 0x2c3440, face: 1 },
+      { x: 150, z: 2, w: 6, h: 5.2, d: 5, c: 0x40362e, face: 1, shop: true, awning: 0x243030 }
+    ].forEach(cityBlock);
   }
 
   function buildHolt() {
@@ -370,6 +499,8 @@
     addBox(0.3, 9.6, 13, 62.9, 4.8, 10.7, wall);
     sign("14 HOLT STREET", 55, 3.4, 3.7, Math.PI, 3.2, 0.36, "#3a241c", "#f4ead8");
     sign("THE HOLT WALK-UP", 55, 2.9, 3.7, Math.PI, 2.8, 0.28, "#3a241c", "#e6d2b4");
+    wallWindows(49.2, 4.2, -0.24, 1);
+    wallWindows(60.8, 4.2, -0.24, 4);
 
     const entrance = addBox(1.3, 2.3, 0.1, 55, 1.15, 4.35, 0x4a342c, { solid: false });
     use(function () { return { x: 55, y: 1.2, z: 4.6 }; }, function () { return entrance.userData.open ? "Close door" : "Enter The Holt"; }, function () {
@@ -433,6 +564,8 @@
     addBox(16, 0.16, 12, 107, 3.23, -23, 0x8a7048, { floor: true, solid: false });
     sign("THE CALDER", 107, 3.6, -15.7, Math.PI, 3.4, 0.42, "#1c1a18", "#f4ecdc");
     sign("220 MERCER AVENUE", 107, 3.05, -15.7, Math.PI, 2.8, 0.26, "#1c1a18", "#e6dcc8");
+    wallWindows(101, -16.2, 0.24, 2);
+    wallWindows(113, -16.2, 0.24, 5);
     const lobby = new THREE.PointLight(0xffe2c0, 1.1, 16, 2);
     lobby.position.set(107, 3.2, -20);
     scene.add(lobby);
@@ -530,12 +663,21 @@
     carryMesh.position.set(0.28, -0.22, -0.55);
     carryMesh.visible = false;
     camera.add(carryMesh);
-    const flash = new THREE.SpotLight(0xfff6e4, 0, 16, 0.45, 0.4, 1);
-    flash.position.set(0.15, -0.05, 0.1);
-    flash.target.position.set(0, 0, -4);
+    const flash = new THREE.SpotLight(0xfff4d0, 0, 34, 0.62, 0.32, 1.1);
+    flash.position.set(0.18, -0.08, 0.15);
+    flash.target.position.set(0, -0.35, -6);
     camera.add(flash);
     camera.add(flash.target);
+    const cone = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.7, 9, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfff2cc, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide })
+    );
+    cone.rotation.x = Math.PI / 2;
+    cone.position.set(0.05, -0.25, -4.6);
+    cone.visible = false;
+    camera.add(cone);
     camera.userData.flash = flash;
+    camera.userData.cone = cone;
   }
 
   function syncVanMesh() {
@@ -563,6 +705,7 @@
     held = o;
     o.state = "carried";
     o.progress = "carried";
+    if (o.mesh) o.mesh.visible = false;
     say(id === "LP-1042" ? "1042's a small one. Keep it out of the wet if you can." : "Towel set on 1043. Don't stack heavy on it.");
     refresh();
   }
@@ -1014,7 +1157,9 @@
     if (e.code === "KeyG") dropHeld();
     if (e.code === "KeyQ") {
       flashlightOn = !flashlightOn;
-      camera.userData.flash.intensity = flashlightOn ? 3.2 : 0;
+      camera.userData.flash.intensity = flashlightOn ? 22 : 0;
+      if (camera.userData.cone) camera.userData.cone.visible = flashlightOn;
+      say(flashlightOn ? "Light's on." : "Light's off.");
     }
   });
   document.addEventListener("keyup", function (e) {
@@ -1040,6 +1185,58 @@
   function frame() {
     requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05);
+    weatherT += dt;
+    const cycle = weatherT % 64;
+    let rainTarget = 0;
+    if (cycle > 26 && cycle < 52) rainTarget = 1;
+    else if (cycle >= 20 && cycle <= 26) rainTarget = (cycle - 20) / 6;
+    else if (cycle >= 52 && cycle <= 58) rainTarget = 1 - (cycle - 52) / 6;
+    rainAmt += (rainTarget - rainAmt) * Math.min(1, dt * 0.7);
+    const indoors = !driving && player.z > 12.4 && player.z < 51 && Math.abs(player.x) < 17.2 && player.y < 6.8;
+    if (window.__whFill) window.__whFill.intensity = indoors ? 1.7 : 0.05;
+    if (window.__flicker) window.__flicker.intensity = Math.sin(performance.now() / 70) > 0.82 ? 1.2 : 7.5;
+    if (rainPoints) {
+      const anchor = driving ? van : player;
+      rainPoints.position.set(anchor.x, 0, anchor.z);
+      rainPoints.visible = rainAmt > 0.04;
+      rainPoints.material.opacity = rainAmt * (indoors ? 0.03 : 0.45);
+      if (rainAmt > 0.03) {
+        const arr = rainPoints.geometry.attributes.position.array;
+        for (let i = 0; i < arr.length; i += 3) {
+          arr[i + 1] -= dt * (11 + (i % 9));
+          if (arr[i + 1] < 0) {
+            arr[i + 1] = 14 + Math.random() * 4;
+            arr[i] = (Math.random() - 0.5) * 36;
+            arr[i + 2] = (Math.random() - 0.5) * 36;
+          }
+        }
+        rainPoints.geometry.attributes.position.needsUpdate = true;
+      }
+    }
+    if (started && rainAmt > 0.25 && rainGain == null) {
+      try {
+        const ctx = ac();
+        const len = ctx.sampleRate;
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 780;
+        rainGain = ctx.createGain();
+        rainGain.gain.value = 0;
+        src.connect(filter);
+        filter.connect(rainGain);
+        rainGain.connect(ctx.destination);
+        src.start();
+      } catch (err) {
+        rainGain = { gain: { value: 0 } };
+      }
+    }
+    if (rainGain && rainGain.gain) rainGain.gain.value = rainAmt * (indoors ? 0.01 : 0.04);
     const receipt = scene.getObjectByName("receipt");
     if (receipt && performance.now() < 20000) {
       receipt.position.x = -1.4 + Math.sin(performance.now() / 500) * 0.9;
@@ -1089,9 +1286,7 @@
         const r = right(van.yaw);
         const eye = vanWorld(0.7, -0.35, 1.55);
         camera.position.set(eye.x, eye.y, eye.z);
-        camera.rotation.y = van.yaw + lookYaw;
-        camera.rotation.x = lookPitch;
-        camera.rotation.z = 0;
+        camera.rotation.set(lookPitch, van.yaw + lookYaw, 0, "YXZ");
       } else {
         let mx = 0;
         let mz = 0;
@@ -1127,11 +1322,9 @@
           } else { player.y = ground; player.vy = 0; }
         }
         camera.position.set(player.x, player.y + 1.62 + bob, player.z);
-        camera.rotation.y = player.yaw;
-        camera.rotation.x = player.pitch;
-        camera.rotation.z = 0;
-        if (clipUp) camera.fov += (58 - camera.fov) * Math.min(1, dt * 8);
-        else camera.fov += (72 - camera.fov) * Math.min(1, dt * 8);
+        camera.rotation.set(player.pitch, player.yaw, 0, "YXZ");
+        if (clipUp) camera.fov += (52 - camera.fov) * Math.min(1, dt * 8);
+        else camera.fov += (64 - camera.fov) * Math.min(1, dt * 8);
         camera.updateProjectionMatrix();
       }
 
