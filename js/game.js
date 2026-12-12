@@ -1,4 +1,4 @@
-/* Last Parcel — browser build of the first Night Depot shift. */
+/* Cursed Delivery Nightshift — browser build of the first Night Depot shift. */
 (function () {
   "use strict";
 
@@ -45,6 +45,7 @@
       notes: "Buzzer sticks. Press it twice.",
       dest: "holt_3b",
       handoff: "signature",
+      qty: 4,
       state: "shelf",
       progress: "shelf"
     },
@@ -61,6 +62,7 @@
       notes: "Leave with the front desk if I'm downstairs. Guest is in 412.",
       dest: "calder_desk",
       handoff: "reception",
+      qty: 3,
       state: "shelf",
       progress: "shelf"
     }
@@ -89,9 +91,17 @@
   let subtitles = true;
   let textScale = 1;
   let rainAmt = 0;
-  let weatherT = 8;
+  let rainTonight = false;
+  let nightRolled = false;
   let rainGain = null;
   let rainPoints = null;
+  let mapUp = false;
+  let cash = 0;
+  let cashPop = 0;
+  let lastEarn = 0;
+  let vanCd = 0;
+  let moving = false;
+  const swingingDoors = [];
 
   const creature = { x: 0, z: 39, mesh: null, index: 0, cool: 0 };
   const patrol = [
@@ -113,7 +123,9 @@
     radio: document.getElementById("radio"),
     dash: document.getElementById("dash"),
     clip: document.getElementById("clip"),
-    hud: document.getElementById("hud")
+    hud: document.getElementById("hud"),
+    cash: document.getElementById("cash"),
+    map: document.getElementById("map")
   };
 
   const audio = { ctx: null };
@@ -199,7 +211,48 @@
     mesh.position.set(x, y, z);
     mesh.rotation.y = yaw;
     scene.add(mesh);
+    const back = new THREE.Mesh(mesh.geometry, mesh.material);
+    back.position.set(x, y, z);
+    back.rotation.y = yaw + Math.PI;
+    scene.add(back);
     return mesh;
+  }
+
+  function addSwingingDoor(spec) {
+    const hinge = new THREE.Group();
+    hinge.position.set(spec.x - spec.w / 2, 0, spec.z);
+    const leaf = new THREE.Mesh(
+      new THREE.BoxGeometry(spec.w - 0.04, spec.h, 0.08),
+      mat(spec.color, 0.72)
+    );
+    leaf.position.set(spec.w / 2, spec.h / 2, 0);
+    leaf.castShadow = true;
+    hinge.add(leaf);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), mat(0xd8c48a, 0.4));
+    knob.position.set(spec.w - 0.14, spec.h * 0.48, 0.05);
+    hinge.add(knob);
+    scene.add(hinge);
+    const block = {
+      minx: spec.x - spec.w / 2 + 0.02,
+      maxx: spec.x + spec.w / 2 - 0.02,
+      miny: 0,
+      maxy: spec.h,
+      minz: spec.z - 0.08,
+      maxz: spec.z + 0.08,
+      closedMaxY: spec.h
+    };
+    solids.push(block);
+    hinge.userData.block = block;
+    hinge.userData.open = false;
+    hinge.userData.inward = spec.inward;
+    swingingDoors.push(hinge);
+    use(function () { return { x: spec.useX, y: spec.h * 0.5, z: spec.useZ }; }, function () {
+      return hinge.userData.open ? spec.shut : spec.open;
+    }, function () {
+      hinge.userData.open = !hinge.userData.open;
+      click();
+    }, spec.near || 2.2);
+    return hinge;
   }
 
   function use(posFn, promptFn, act, near) {
@@ -312,6 +365,9 @@
     addBox(36, wallH, 0.3, 0, wallH / 2, 52, wallC);
     addBox(0.3, wallH, 40, -18, wallH / 2, 32, wallC);
     addBox(0.3, wallH, 40, 18, wallH / 2, 32, wallC);
+    addBox(1.95, wallH, 0.3, -1.725, wallH / 2, 12, wallC);
+    addBox(1.95, wallH, 0.3, 1.725, wallH / 2, 12, wallC);
+    addBox(1.5, 5.1, 0.3, 0, 4.95, 12, wallC);
     addBox(36, 0.18, 40, 0, 7.55, 32, 0x2a2e34, { solid: false });
     for (let beam = 0; beam < 5; beam++) {
       addBox(36, 0.12, 0.18, 0, 7.2, 16 + beam * 8, 0x5c656e, { solid: false });
@@ -323,11 +379,9 @@
     entryL.position.set(0, 4.8, 14.2);
     scene.add(entryL);
 
-    const door = addBox(1.4, 2.4, 0.12, 0, 1.2, 12.15, 0x6a5a48, { solid: false });
-    door.name = "personnel";
-    use(function () { return { x: 0, y: 1.3, z: 12.2 }; }, function () { return door.userData.open ? "Close personnel door" : "Open personnel door"; }, function () {
-      door.userData.open = !door.userData.open;
-      click();
+    addSwingingDoor({
+      x: 0, z: 11.86, w: 1.64, h: 2.42, color: 0x6a5344, inward: -1,
+      useX: 0, useZ: 11.35, open: "Open personnel door", shut: "Close personnel door", near: 2.4
     });
 
     addBox(0.5, 0.7, 0.12, -3.2, 1.5, 13.2, 0xc8b080, { solid: false, emit: 0x665030 });
@@ -397,17 +451,19 @@
     const towZ = 18.5 + 1 * 3.85;
     const shelfC = 2.8;
     const shelfB = 1.65;
-    const bat = carton(0.34, 0.22, 0.28, 8, shelfC + 0.14, batZ, 0x2d5a3a);
-    bat.material.emissive = new THREE.Color(0x143020);
-    bat.material.emissiveIntensity = 0.4;
+    const bat = carton(0.38, 0.28, 0.32, 7.05, shelfC + 0.18, batZ, 0x2d5a3a);
+    bat.material.emissive = new THREE.Color(0x1f6a40);
+    bat.material.emissiveIntensity = 0.85;
     orderById("LP-1042").mesh = bat;
-    sign("C  ·  BIN 02\nAA BATTERIES", 6.7, shelfC + 0.45, batZ, -Math.PI / 2, 1.15, 0.42, "#201c14", "#f3e6c0");
-    use(function () { return { x: 8, y: shelfC + 0.2, z: batZ }; }, function () { return "Take stock  Zone B → Aisle 07 → Rack 03 → Shelf C → Bin 02"; }, function () { tryPick("LP-1042"); }, 2.6);
+    sign("C  ·  BIN 02\nAA BATTERIES", 6.55, shelfC + 0.55, batZ, -Math.PI / 2, 1.15, 0.42, "#201c14", "#f3e6c0");
+    use(function () { return { x: 6.35, y: 1.7, z: batZ }; }, function () { return "E  take AA batteries"; }, function () { tryPick("LP-1042"); }, 3.3);
 
-    const tow = carton(0.52, 0.3, 0.4, -12, shelfB + 0.18, towZ, 0xd8d2c6);
+    const tow = carton(0.56, 0.34, 0.42, -10.95, shelfB + 0.22, towZ, 0xe4ddd0);
+    tow.material.emissive = new THREE.Color(0x8a7a58);
+    tow.material.emissiveIntensity = 0.45;
     orderById("LP-1043").mesh = tow;
-    sign("B  ·  BIN 04\nBATH TOWELS", -10.7, shelfB + 0.5, towZ, Math.PI / 2, 1.15, 0.42, "#201c14", "#f3e6c0");
-    use(function () { return { x: -12, y: shelfB + 0.2, z: towZ }; }, function () { return "Take stock  Zone A → Aisle 02 → Rack 01 → Shelf B → Bin 04"; }, function () { tryPick("LP-1043"); }, 2.6);
+    sign("B  ·  BIN 04\nBATH TOWELS", -10.55, shelfB + 0.62, towZ, Math.PI / 2, 1.15, 0.42, "#201c14", "#f3e6c0");
+    use(function () { return { x: -9.7, y: 1.65, z: towZ }; }, function () { return "E  take bath towels"; }, function () { tryPick("LP-1043"); }, 3.3);
 
     addBox(1.15, 0.08, 0.62, 3.2, 0.16, 17.2, 0x24282c);
     addBox(0.1, 0.9, 0.42, 3.55, 0.6, 17.2, 0xe2a31a, { solid: false });
@@ -502,11 +558,17 @@
     wallWindows(49.2, 4.2, -0.24, 1);
     wallWindows(60.8, 4.2, -0.24, 4);
 
-    const entrance = addBox(1.3, 2.3, 0.1, 55, 1.15, 4.35, 0x4a342c, { solid: false });
-    use(function () { return { x: 55, y: 1.2, z: 4.6 }; }, function () { return entrance.userData.open ? "Close door" : "Enter The Holt"; }, function () {
-      entrance.userData.open = !entrance.userData.open;
-      click();
+    addBox(2.15, 9.6, 0.3, 53.275, 4.8, 4.2, wall);
+    addBox(2.15, 9.6, 0.3, 56.725, 4.8, 4.2, wall);
+    addBox(1.36, 7.2, 0.3, 55, 6.0, 4.2, wall);
+    addSwingingDoor({
+      x: 55, z: 4.2, w: 1.28, h: 2.3, color: 0x4a342c, inward: -1,
+      useX: 55, useZ: 3.45, open: "Enter The Holt", shut: "Close door"
     });
+    const mira = makePerson({ shirt: 0x6a3a48, pants: 0x2a2428, hair: 0x140e0c, skin: 0xc4a07c });
+    mira.position.set(56.15, 6.15, 15.7);
+    mira.rotation.y = Math.PI;
+    scene.add(mira);
 
     use(function () { return { x: 56.3, y: 1.3, z: 4.5 }; }, function () {
       return buzzer >= 2 ? "Buzzer" : "Buzzer — press twice";
@@ -570,10 +632,12 @@
     lobby.position.set(107, 3.2, -20);
     scene.add(lobby);
 
-    const door = addBox(2.2, 2.5, 0.1, 107, 1.25, -16.3, 0x9fb4c4, { solid: false });
-    use(function () { return { x: 107, y: 1.3, z: -16.6 }; }, function () { return door.userData.open ? "Close lobby door" : "Enter lobby"; }, function () {
-      door.userData.open = !door.userData.open;
-      click();
+    addBox(1.4, 8, 0.3, 105.2, 4, -16.2, wall);
+    addBox(1.4, 8, 0.3, 108.8, 4, -16.2, wall);
+    addBox(2.2, 5.4, 0.3, 107, 5.3, -16.2, wall);
+    addSwingingDoor({
+      x: 107, z: -16.2, w: 2.1, h: 2.45, color: 0x8ea4b4, inward: 1,
+      useX: 107, useZ: -15.35, open: "Enter lobby", shut: "Close lobby door"
     });
 
     addBox(3.2, 1.1, 0.8, 103.5, 0.55, -22, 0x4a3428);
@@ -598,18 +662,50 @@
     addBox(0.08, 2.3, 0.08, 28.9, 1.15, -12.6, 0x3a4048);
     addBox(0.08, 2.3, 0.08, 31.1, 1.15, -12.6, 0x3a4048);
     sign("BUS", 30, 1.1, -13.3, Math.PI, 0.7, 0.28, "#22220c", "#e6e2a0");
-    const person = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 0.26), mat(0x2a3140, 0.8));
-    body.position.y = 1.15;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.22), mat(0xc4a48a, 0.7));
-    head.position.y = 1.82;
-    person.add(body);
-    person.add(head);
+    const person = makePerson({ shirt: 0x1c2430, pants: 0x14161a, coat: 0x12161c, hair: 0x0e0c0a, skin: 0xb08a6e });
     person.position.set(30, 0, -12.5);
     person.rotation.y = 0.15;
     scene.add(person);
     person.userData.base = 0.15;
     window.__shelter = person;
+    const clerk = makePerson({ shirt: 0x243028, pants: 0x1a1816, hair: 0x2a2118, skin: 0xa87858 });
+    clerk.position.set(103.5, 0, -22.85);
+    clerk.rotation.y = Math.PI;
+    scene.add(clerk);
+  }
+
+  function makePerson(opt) {
+    opt = opt || {};
+    const g = new THREE.Group();
+    const skin = mat(opt.skin || 0xc69674, 0.62);
+    const shirt = mat(opt.shirt || 0x243044, 0.8);
+    const pants = mat(opt.pants || 0x1a1c22, 0.86);
+    const hairM = mat(opt.hair || 0x1a120e, 0.7);
+    const shoe = mat(0x121212, 0.55);
+    function add(geo, material, x, y, z) {
+      const m = new THREE.Mesh(geo, material);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      g.add(m);
+      return m;
+    }
+    add(new THREE.CapsuleGeometry(0.065, 0.4, 3, 6), pants, -0.09, 0.44, 0);
+    add(new THREE.CapsuleGeometry(0.065, 0.4, 3, 6), pants, 0.09, 0.44, 0);
+    add(new THREE.BoxGeometry(0.1, 0.06, 0.18), shoe, -0.09, 0.05, 0.03);
+    add(new THREE.BoxGeometry(0.1, 0.06, 0.18), shoe, 0.09, 0.05, 0.03);
+    const torso = add(new THREE.CapsuleGeometry(0.155, 0.34, 4, 8), opt.coat ? mat(opt.coat, 0.88) : shirt, 0, 1.08, 0);
+    torso.scale.z = 0.82;
+    add(new THREE.CapsuleGeometry(0.048, 0.28, 3, 6), shirt, -0.24, 1.08, 0);
+    add(new THREE.CapsuleGeometry(0.048, 0.28, 3, 6), shirt, 0.24, 1.08, 0);
+    add(new THREE.SphereGeometry(0.042, 8, 8), skin, -0.24, 0.8, 0.02);
+    add(new THREE.SphereGeometry(0.042, 8, 8), skin, 0.24, 0.8, 0.02);
+    add(new THREE.SphereGeometry(0.125, 14, 12), skin, 0, 1.5, 0.01);
+    const hair = add(new THREE.SphereGeometry(0.132, 12, 10), hairM, 0, 1.56, -0.02);
+    hair.scale.set(1, 0.72, 1.05);
+    const eye = mat(0x1a120e, 0.35);
+    add(new THREE.SphereGeometry(0.016, 6, 6), eye, -0.042, 1.52, 0.1);
+    add(new THREE.SphereGeometry(0.016, 6, 6), eye, 0.042, 1.52, 0.1);
+    return g;
   }
 
   let vanMesh;
@@ -617,26 +713,80 @@
   let headR;
   function buildVanMesh() {
     vanMesh = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.9, 2.05), mat(0xd8d2c6, 0.55));
-    body.position.y = 0.95;
-    body.castShadow = true;
-    vanMesh.add(body);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 1.7), new THREE.MeshStandardMaterial({
-      color: 0x9bb0c4, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.45
-    }));
-    glass.position.set(2.05, 1.35, 0);
-    vanMesh.add(glass);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.4, 0.08), mat(0xc8c2b4, 0.6));
-    door.position.set(-0.4, 0.95, 1.05);
-    vanMesh.add(door);
+    const paint = mat(0x1a2228, 0.42);
+    paint.metalness = 0.42;
+    const cargo = new THREE.Mesh(new THREE.BoxGeometry(3.55, 1.72, 1.88), paint);
+    cargo.position.set(-0.45, 1.38, 0);
+    cargo.castShadow = true;
+    vanMesh.add(cargo);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.48, 1.82), paint);
+    cab.position.set(1.62, 1.22, 0);
+    cab.castShadow = true;
+    vanMesh.add(cab);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.62, 1.78), paint);
+    hood.position.set(2.42, 0.78, 0);
+    vanMesh.add(hood);
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x9eb4c6, roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.5
+    });
+    const wind = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 0.7), glassMat);
+    wind.position.set(2.02, 1.48, 0);
+    wind.rotation.order = "YXZ";
+    wind.rotation.y = Math.PI / 2;
+    wind.rotation.x = -0.28;
+    vanMesh.add(wind);
+    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.48), glassMat);
+    sideGlass.position.set(1.55, 1.48, 0.92);
+    vanMesh.add(sideGlass);
+    const sideGlassL = sideGlass.clone();
+    sideGlassL.position.z = -0.92;
+    sideGlassL.rotation.y = Math.PI;
+    vanMesh.add(sideGlassL);
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.2, 0.04), mat(0x141a20, 0.5));
+    slide.position.set(-0.35, 1.25, 0.96);
+    vanMesh.add(slide);
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 1.9), mat(0x2a3036, 0.45));
+    bumper.position.set(2.82, 0.48, 0);
+    vanMesh.add(bumper);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.9), mat(0x0c0e10, 0.5));
+    grille.position.set(2.78, 0.78, 0);
+    vanMesh.add(grille);
+    [[0.62, 0xffe8c0], [-0.62, 0xffe8c0]].forEach(function (h) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.28), new THREE.MeshBasicMaterial({ color: h[1] }));
+      lamp.position.set(2.8, 0.72, h[0]);
+      vanMesh.add(lamp);
+    });
+    [[0.7, 0x8a1c18], [-0.7, 0x8a1c18]].forEach(function (t) {
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.22), new THREE.MeshBasicMaterial({ color: t[1] }));
+      tail.position.set(-2.25, 0.85, t[0]);
+      vanMesh.add(tail);
+    });
+    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.2, 16);
+    const tire = mat(0x141414, 0.92);
+    [[1.7, 0.98], [1.7, -0.98], [-1.35, 0.98], [-1.35, -0.98]].forEach(function (w) {
+      const wheel = new THREE.Mesh(wheelGeo, tire);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(w[0], 0.34, w[1]);
+      vanMesh.add(wheel);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 10), mat(0x8a9094, 0.35));
+      hub.rotation.x = Math.PI / 2;
+      hub.position.set(w[0], 0.34, w[1]);
+      vanMesh.add(hub);
+    });
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.16), mat(0x111418, 0.3));
+    mirror.position.set(1.85, 1.55, 1.02);
+    vanMesh.add(mirror);
+    const mirrorL = mirror.clone();
+    mirrorL.position.z = -1.02;
+    vanMesh.add(mirrorL);
     headL = new THREE.SpotLight(0xfff4dc, 0, 28, 0.55, 0.35, 1);
-    headL.position.set(2.2, 0.7, 0.55);
-    headL.target.position.set(12, 0.4, 0.55);
+    headL.position.set(2.75, 0.72, 0.55);
+    headL.target.position.set(14, 0.3, 0.55);
     vanMesh.add(headL);
     vanMesh.add(headL.target);
     headR = new THREE.SpotLight(0xfff4dc, 0, 28, 0.55, 0.35, 1);
-    headR.position.set(2.2, 0.7, -0.55);
-    headR.target.position.set(12, 0.4, -0.55);
+    headR.position.set(2.75, 0.72, -0.55);
+    headR.target.position.set(14, 0.3, -0.55);
     vanMesh.add(headR);
     vanMesh.add(headR.target);
     scene.add(vanMesh);
@@ -678,6 +828,45 @@
     camera.add(cone);
     camera.userData.flash = flash;
     camera.userData.cone = cone;
+    buildViewHands();
+  }
+
+  function buildViewHands() {
+    const root = new THREE.Group();
+    camera.add(root);
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc49578, roughness: 0.58 });
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x1a2430, roughness: 0.82 });
+    function limb(side) {
+      const g = new THREE.Group();
+      g.position.set(side * 0.16, -0.24, -0.46);
+      const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.2, 4, 8), sleeveMat);
+      sleeve.rotation.x = 0.85;
+      sleeve.position.set(side * 0.01, 0.01, -0.05);
+      g.add(sleeve);
+      const hand = new THREE.Group();
+      hand.position.set(side * 0.012, -0.045, -0.18);
+      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skinMat);
+      palm.scale.set(1.2, 0.55, 1.25);
+      palm.castShadow = true;
+      hand.add(palm);
+      for (let f = 0; f < 4; f++) {
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.05, 2, 5), skinMat);
+        finger.rotation.x = 0.28;
+        finger.position.set((f - 1.5) * 0.022, -0.012, -0.078);
+        hand.add(finger);
+      }
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.038, 2, 5), skinMat);
+      thumb.rotation.z = side * -0.9;
+      thumb.rotation.x = 0.3;
+      thumb.position.set(side * 0.05, -0.008, -0.02);
+      hand.add(thumb);
+      g.add(hand);
+      g.userData.side = side;
+      root.add(g);
+      return g;
+    }
+    camera.userData.armRoot = root;
+    camera.userData.arms = [limb(-1), limb(1)];
   }
 
   function syncVanMesh() {
@@ -759,6 +948,9 @@
     }
     if (held.progress !== "labeled") { say("That parcel has no label. The counter can print one."); return; }
     if (dest === "holt_3b" && buzzer < 2) { say("The buzzer still sticks. Press it twice."); return; }
+    lastEarn = orderPay(held);
+    cash += lastEarn;
+    cashPop = performance.now() + 2400;
     held.state = "delivered";
     held = null;
     if (dest === "holt_3b") say("Thanks. The chain slides. The signature is a scribble.");
@@ -928,7 +1120,7 @@
       const dist = Math.hypot(dx, dy, dz);
       if (dist > u.near) continue;
       const dot = (dx * dir.x + dy * dir.y + dz * dir.z) / (dist || 1);
-      if (dot < 0.25) continue;
+      if (dot < 0.08) continue;
       if (dist < bestD) { best = u; bestD = dist; }
     }
     for (let i = 0; i < drops.length; i++) {
@@ -952,21 +1144,42 @@
     return best;
   }
 
+  function orderPay(o) { return 8 + (o.qty || 1) * 12; }
+
   function vanNear() {
-    return Math.hypot(player.x - van.x, player.z - van.z) < 3.4;
+    return Math.hypot(player.x - van.x, player.z - van.z) < 4.2;
   }
 
   function enterVan() {
+    if (vanCd > 0) return;
+    vanCd = 0.55;
     if (driving) {
       driving = false;
       const r = right(van.yaw);
-      player.x = van.x + r.x * 1.8;
-      player.z = van.z + r.z * 1.8;
+      const f = fwd(van.yaw);
+      const spots = [[-2.7, 0.2], [2.7, 0.2], [-2.4, -2.2], [2.4, 2.4]];
+      let placed = false;
+      for (let i = 0; i < spots.length; i++) {
+        const x = van.x + r.x * spots[i][0] + f.x * spots[i][1];
+        const z = van.z + r.z * spots[i][0] + f.z * spots[i][1];
+        if (!pointBlocked(x, 0.1, z, 0.34)) {
+          player.x = x;
+          player.z = z;
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        player.x = van.x - r.x * 2.7;
+        player.z = van.z - r.z * 2.7;
+      }
       player.y = supportAt(player.x, player.z, 0);
-      player.yaw = van.yaw;
+      player.yaw = Math.atan2(player.x - van.x, player.z - van.z);
       lookYaw = 0;
       lookPitch = 0;
       van.speed = 0;
+      say("You're out. F gets you back in.");
+      refresh();
       return;
     }
     if (!vanNear()) { say("The van is over by the loading bay."); return; }
@@ -974,9 +1187,83 @@
     lookYaw = 0;
     lookPitch = 0;
     if (allInVan() && !bothDelivered()) {
-      say("Drive to 14 Holt Street. Notes say the buzzer sticks — two presses.");
+      const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
+      say(next ? "Next stop " + next.addr + ". M opens the map." : "Back to the depot.");
     }
     refresh();
+  }
+
+  function mapGoal() {
+    if (!hasClip || bothDelivered()) return { id: "depot", x: 2, z: 10, label: "Depot" };
+    const stillHere = orders.some(function (o) { return o.state === "shelf" || o.state === "dropped" || (o.state === "carried" && o.progress !== "labeled") || (o.state === "carried"); });
+    if (!allInVan() && stillHere) return { id: "depot", x: 2, z: 10, label: "Depot" };
+    const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
+    if (next && next.dest === "holt_3b") return { id: "holt", x: 55, z: 8, label: "14 Holt" };
+    if (next && next.dest === "calder_desk") return { id: "calder", x: 107, z: -16, label: "Calder" };
+    return { id: "depot", x: 2, z: 10, label: "Depot" };
+  }
+
+  function drawMap() {
+    const c = hud.map;
+    if (!c) return;
+    const ctx = c.getContext("2d");
+    const w = c.width;
+    const h = c.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#10141a";
+    ctx.fillRect(0, 0, w, h);
+    function P(x, z) {
+      return [
+        ((x + 18) / 190) * (w - 36) + 18,
+        h - 18 - ((z + 42) / 100) * (h - 36)
+      ];
+    }
+    ctx.strokeStyle = "#3c4450";
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    const roadA = P(0, -8);
+    const roadB = P(168, -8);
+    ctx.moveTo(roadA[0], roadA[1]);
+    ctx.lineTo(roadB[0], roadB[1]);
+    ctx.stroke();
+    const marks = [
+      { id: "depot", x: 2, z: 14, label: "Depot" },
+      { id: "holt", x: 55, z: 8, label: "14 Holt" },
+      { id: "calder", x: 107, z: -16, label: "Calder" }
+    ];
+    const goal = mapGoal();
+    const who = driving ? van : player;
+    const you = P(who.x, who.z);
+    if (goal) {
+      const g = P(goal.x, goal.z);
+      ctx.strokeStyle = "rgba(230,197,106,0.85)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(you[0], you[1]);
+      ctx.lineTo(g[0], g[1]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    marks.forEach(function (m) {
+      const p = P(m.x, m.z);
+      const hot = goal && goal.id === m.id;
+      ctx.fillStyle = hot ? "#e6c56a" : "#d5cbb8";
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], hot ? 6 : 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#efe6d4";
+      ctx.font = "13px Segoe UI, sans-serif";
+      ctx.fillText(m.label, p[0] + 8, p[1] + 4);
+    });
+    ctx.fillStyle = "#8ec8ff";
+    ctx.beginPath();
+    ctx.arc(you[0], you[1], 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#9a9284";
+    ctx.font = "12px Segoe UI, sans-serif";
+    ctx.fillText(goal ? "Next  " + goal.label : "Route", 14, 18);
   }
 
   function mark(o) {
@@ -989,10 +1276,10 @@
   }
 
   function clipboardHtml() {
-    let body = "<div class=\"paper\"><div class=\"clip-top\"></div><h3>NIGHT DEPOT · OVERNIGHT · CLIP 19</h3>";
+    let body = "<div class=\"paper\"><div class=\"clip-top\"></div><h3>CURSED DELIVERY · NIGHT SHIFT · CLIP 19</h3>";
     orders.forEach(function (o) {
       body += "<div class=\"order\"><strong>ORDER " + o.id + "</strong><br>" +
-        o.item + " · " + o.brand + " · x1<br>" +
+        o.item + " · " + o.brand + " · x" + (o.qty || 1) + "<br>" +
         o.loc + "<br><span class=\"mark\">" + mark(o) + "</span><br>" +
         "TO: " + o.who + "<br>" + o.addr + "<br>" + o.building + " · Fl." + o.floor + " · " + o.unit +
         "<br><span class=\"muted\">Notes: " + o.notes + "</span></div>";
@@ -1016,7 +1303,7 @@
       else if (hands && hands.progress === "labeled") hud.objective.textContent = "Load the labeled parcel. Sliding door on the curb side.";
       else {
         const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
-        hud.objective.textContent = next ? "Deliver " + next.id + " — " + next.addr + ", " + next.building + " " + next.unit : "Return to Night Depot and clock out.";
+        hud.objective.textContent = next ? "Deliver " + next.id + " — " + next.addr + ".  M opens the map." : "Return to Night Depot and clock out.";
       }
     }
     hud.carry.textContent = held ? "Carrying  " + held.item : "";
@@ -1037,10 +1324,15 @@
     if (driving) {
       const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
       hud.dash.hidden = false;
-      hud.dash.textContent = next
-        ? "ROUTE\n" + next.id + "  " + next.addr + "\n" + next.building + "  " + next.unit + "\n" + next.notes
-        : "ROUTE\nNight Depot\nLoading bay";
+      hud.dash.textContent = "F  get out\n" + (next
+        ? next.id + "  " + next.addr + "\n" + next.building + "  " + next.unit + "\n" + next.notes
+        : "Night Depot\nLoading bay");
     } else hud.dash.hidden = true;
+    if (cash > 0 && hud.cash) {
+      hud.cash.hidden = false;
+      hud.cash.textContent = "Cash   $" + cash + (performance.now() < cashPop ? "    +$" + lastEarn : "");
+    } else if (hud.cash) hud.cash.hidden = true;
+    if (hud.map) hud.map.hidden = !mapUp;
   }
 
   function applySettings() {
@@ -1104,6 +1396,13 @@
   }
 
   document.getElementById("begin").addEventListener("click", function () {
+    if (!nightRolled) {
+      nightRolled = true;
+      let nights = 0;
+      try { nights = parseInt(localStorage.getItem("cdn-nights") || "0", 10) || 0; } catch (err) { nights = 0; }
+      rainTonight = nights < 2 || Math.random() < 0.3;
+      try { localStorage.setItem("cdn-nights", String(nights + 1)); } catch (err) { /* keep going */ }
+    }
     started = true;
     objectiveAt = performance.now() + 8000;
     document.getElementById("start").hidden = true;
@@ -1137,6 +1436,7 @@
 
   document.addEventListener("keydown", function (e) {
     keys[e.code] = true;
+    if (e.repeat) return;
     if (!started) return;
     if (e.code === "Escape") {
       if (finished) return;
@@ -1146,7 +1446,11 @@
       e.preventDefault();
     }
     if (paused) return;
-    if (e.code === "KeyC" && hasClip && !driving) { clipUp = !clipUp; if (!clipUp) clipLarge = false; click(); }
+    if (e.code === "KeyC") {
+      if (!hasClip) say("The clipboard is on the hook by the time clock.");
+      else { clipUp = !clipUp; if (!clipUp) clipLarge = false; click(); }
+    }
+    if (e.code === "KeyM") { mapUp = !mapUp; click(); }
     if (e.code === "Tab") { if (hasClip) { clipUp = true; clipLarge = true; } e.preventDefault(); }
     if (e.code === "KeyE") {
       const u = nearestUse();
@@ -1185,13 +1489,9 @@
   function frame() {
     requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05);
-    weatherT += dt;
-    const cycle = weatherT % 64;
-    let rainTarget = 0;
-    if (cycle > 26 && cycle < 52) rainTarget = 1;
-    else if (cycle >= 20 && cycle <= 26) rainTarget = (cycle - 20) / 6;
-    else if (cycle >= 52 && cycle <= 58) rainTarget = 1 - (cycle - 52) / 6;
-    rainAmt += (rainTarget - rainAmt) * Math.min(1, dt * 0.7);
+    vanCd = Math.max(0, vanCd - dt);
+    const rainTarget = started && rainTonight ? 1 : 0;
+    rainAmt += (rainTarget - rainAmt) * Math.min(1, dt * 0.12);
     const indoors = !driving && player.z > 12.4 && player.z < 51 && Math.abs(player.x) < 17.2 && player.y < 6.8;
     if (window.__whFill) window.__whFill.intensity = indoors ? 1.7 : 0.05;
     if (window.__flicker) window.__flicker.intensity = Math.sin(performance.now() / 70) > 0.82 ? 1.2 : 7.5;
@@ -1199,7 +1499,7 @@
       const anchor = driving ? van : player;
       rainPoints.position.set(anchor.x, 0, anchor.z);
       rainPoints.visible = rainAmt > 0.04;
-      rainPoints.material.opacity = rainAmt * (indoors ? 0.03 : 0.45);
+      rainPoints.material.opacity = rainAmt * (indoors ? 0.03 : 0.28);
       if (rainAmt > 0.03) {
         const arr = rainPoints.geometry.attributes.position.array;
         for (let i = 0; i < arr.length; i += 3) {
@@ -1225,7 +1525,7 @@
         src.loop = true;
         const filter = ctx.createBiquadFilter();
         filter.type = "lowpass";
-        filter.frequency.value = 780;
+        filter.frequency.value = 420;
         rainGain = ctx.createGain();
         rainGain.gain.value = 0;
         src.connect(filter);
@@ -1236,7 +1536,7 @@
         rainGain = { gain: { value: 0 } };
       }
     }
-    if (rainGain && rainGain.gain) rainGain.gain.value = rainAmt * (indoors ? 0.01 : 0.04);
+    if (rainGain && rainGain.gain) rainGain.gain.value = rainAmt * (indoors ? 0.0012 : 0.0045);
     const receipt = scene.getObjectByName("receipt");
     if (receipt && performance.now() < 20000) {
       receipt.position.x = -1.4 + Math.sin(performance.now() / 500) * 0.9;
@@ -1303,15 +1603,19 @@
         if (keys.KeyA) { mx -= r.x; mz -= r.z; }
         if (keys.KeyD) { mx += r.x; mz += r.z; }
         const mag = Math.hypot(mx, mz);
-        if (mag > 0 && allow) {
+        moving = mag > 0 && allow;
+        if (moving) {
           tryMove((mx / mag) * speed * dt, (mz / mag) * speed * dt);
           if (bobEnabled) {
             bobTime += dt * speed;
-            bob = Math.sin(bobTime * 2.2) * 0.045;
+            bob = Math.sin(bobTime * 2.2) * 0.07;
             foot -= dt;
             if (foot <= 0) { tone(140, 0.04, "sine", 0.02); foot = held ? 0.55 : 0.42; }
           }
-        } else bob += (0 - bob) * Math.min(1, dt * 8);
+        } else {
+          moving = false;
+          bob += (0 - bob) * Math.min(1, dt * 8);
+        }
         const elev = inElevator();
         if (!elev) {
           const ground = supportAt(player.x, player.z, player.y);
@@ -1321,20 +1625,29 @@
             if (player.y < ground) { player.y = ground; player.vy = 0; }
           } else { player.y = ground; player.vy = 0; }
         }
-        camera.position.set(player.x, player.y + 1.62 + bob, player.z);
+        const sway = moving && bobEnabled ? Math.cos(bobTime * 2.2) * 0.035 : 0;
+        camera.position.set(player.x + r.x * sway, player.y + 1.62 + bob, player.z + r.z * sway);
         camera.rotation.set(player.pitch, player.yaw, 0, "YXZ");
         if (clipUp) camera.fov += (52 - camera.fov) * Math.min(1, dt * 8);
         else camera.fov += (64 - camera.fov) * Math.min(1, dt * 8);
         camera.updateProjectionMatrix();
       }
 
-      const door = scene.children.filter(function (m) { return m.userData && m.userData.open != null && m.geometry; });
-      scene.traverse(function (obj) {
-        if (obj.userData && obj.userData.open != null && obj.geometry && obj.geometry.type === "BoxGeometry") {
-          const target = obj.userData.open ? 1.2 : 0;
-          obj.rotation.y += (target - obj.rotation.y) * Math.min(1, dt * 6);
-        }
+      swingingDoors.forEach(function (hinge) {
+        const target = hinge.userData.open ? hinge.userData.inward * 1.45 : 0;
+        hinge.rotation.y += (target - hinge.rotation.y) * Math.min(1, dt * 5);
+        const block = hinge.userData.block;
+        block.maxy = Math.abs(hinge.rotation.y) > 0.65 ? -2 : block.closedMaxY;
       });
+      if (camera.userData.armRoot) {
+        camera.userData.armRoot.visible = !driving;
+        const swing = moving ? Math.sin(bobTime * 2.1) : Math.sin(performance.now() / 800) * 0.04;
+        camera.userData.arms.forEach(function (arm) {
+          const side = arm.userData.side;
+          arm.rotation.x = swing * 0.7 * side;
+          arm.rotation.z = side * -0.08;
+        });
+      }
 
       updateCreature(dt);
       if (bothDelivered() && !returnBeat && player.z > 13 && !driving) {
@@ -1347,13 +1660,15 @@
     syncVanMesh();
     const u = !driving && started && !paused ? nearestUse() : null;
     let prompt = "";
-    if (u) prompt = u.prompt();
-    else if (!driving && vanNear() && started) prompt = "F drive";
+    if (driving && started) prompt = "F  get out";
+    else if (u) prompt = u.prompt();
+    else if (!driving && vanNear() && started) prompt = "F  get in";
     hud.prompt.textContent = prompt;
     hud.prompt.style.display = prompt ? "block" : "none";
     if (subtitles && radioText && performance.now() < radioUntil) hud.radio.textContent = "Dispatch  ·  " + radioText;
     else hud.radio.textContent = "";
     if (started) refresh();
+    if (mapUp) drawMap();
     renderer.render(scene, camera);
   }
 
