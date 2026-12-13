@@ -174,6 +174,211 @@ window.CDNS = window.CDNS || {};
     });
   }
 
+  function portraitTex(skin, hair, seed, female) {
+    return canvasTexture(512, 680, function (g, w, h) {
+      g.clearRect(0, 0, w, h);
+      const skinCss = rgb(skin);
+      const hairCss = rgb(hair);
+      const iris = ["#4a3424", "#2f5370", "#3e5a38", "#1c1612", "#6a5834", "#3a2a22"][seed % 6];
+      function ear(x, flip) {
+        g.save();
+        g.translate(x, 360);
+        g.scale(flip, 1);
+        g.fillStyle = skinCss;
+        g.beginPath();
+        g.ellipse(0, 0, 28, 48, 0.15, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = "rgba(80,36,28,0.35)";
+        g.beginPath();
+        g.ellipse(6, 4, 12, 26, 0.2, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = "rgba(60,28,22,0.45)";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(4, 2, 14, 0.4, 2.4);
+        g.stroke();
+        g.restore();
+      }
+      ear(78, 1);
+      ear(434, -1);
+      g.fillStyle = skinCss;
+      g.beginPath();
+      g.moveTo(256, 118);
+      g.bezierCurveTo(390, 130, 412, 250, 392, 390);
+      g.bezierCurveTo(376, 520, 320, 590, 256, 608);
+      g.bezierCurveTo(192, 590, 136, 520, 120, 390);
+      g.bezierCurveTo(100, 250, 122, 130, 256, 118);
+      g.fill();
+      const form = g.createRadialGradient(230, 280, 40, 256, 340, 280);
+      form.addColorStop(0, "rgba(255,236,220,0.22)");
+      form.addColorStop(0.45, "rgba(0,0,0,0)");
+      form.addColorStop(1, "rgba(40,18,12,0.38)");
+      g.fillStyle = form;
+      g.fill();
+      const jaw = g.createLinearGradient(0, 430, 0, 620);
+      jaw.addColorStop(0, "rgba(0,0,0,0)");
+      jaw.addColorStop(1, "rgba(30,14,10,0.28)");
+      g.fillStyle = jaw;
+      g.fillRect(120, 430, 272, 190);
+      g.fillStyle = "rgba(180,80,70,0.08)";
+      g.beginPath();
+      g.ellipse(175, 400, 36, 22, -0.3, 0, Math.PI * 2);
+      g.ellipse(337, 400, 36, 22, 0.3, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = hairCss;
+      g.beginPath();
+      g.moveTo(168, 168);
+      g.bezierCurveTo(150, 90, 200, 52, 256, 58);
+      g.bezierCurveTo(320, 50, 370, 96, 344, 168);
+      g.quadraticCurveTo(300, 132, 256, 128);
+      g.quadraticCurveTo(200, 134, 168, 168);
+      g.fill();
+      g.strokeStyle = hairCss;
+      g.lineCap = "round";
+      for (let i = 0; i < 28; i++) {
+        const x = 175 + (i / 27) * 162;
+        g.globalAlpha = 0.45;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.moveTo(x, 140);
+        g.quadraticCurveTo(x + (i % 2 ? 4 : -4), 160, x, 176);
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      function brow(cx, lift) {
+        g.strokeStyle = hairCss;
+        g.lineCap = "round";
+        for (let i = 0; i < 9; i++) {
+          const t = i / 8;
+          const x = cx - 34 + t * 68;
+          const y = 268 + Math.sin(t * Math.PI) * (female ? -10 : -6) + lift;
+          g.lineWidth = female ? 2.2 : 3.4;
+          g.globalAlpha = 0.35 + (i % 3) * 0.2;
+          g.beginPath();
+          g.moveTo(x, y);
+          g.lineTo(x + 6, y + 7);
+          g.stroke();
+        }
+        g.globalAlpha = 1;
+      }
+      brow(196, female ? -2 : 2);
+      brow(316, female ? -2 : 2);
+      function eye(cx, tilt) {
+        g.save();
+        g.translate(cx, 318);
+        g.rotate(tilt);
+        const socket = g.createRadialGradient(0, 4, 2, 0, 6, 28);
+        socket.addColorStop(0, "rgba(40,18,12,0.28)");
+        socket.addColorStop(1, "rgba(40,18,12,0)");
+        g.fillStyle = socket;
+        g.fillRect(-30, -16, 60, 40);
+        g.fillStyle = "#f3f0ea";
+        g.beginPath();
+        g.ellipse(0, 2, 18, 9, 0, 0, Math.PI * 2);
+        g.fill();
+        const irisG = g.createRadialGradient(-2, 0, 1, 0, 1, 8);
+        irisG.addColorStop(0, "#d8c8a8");
+        irisG.addColorStop(0.35, iris);
+        irisG.addColorStop(1, "#120e0c");
+        g.fillStyle = irisG;
+        g.beginPath();
+        g.arc(0, 2, 7.2, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = "#0c0a09";
+        g.beginPath();
+        g.arc(0, 2, 3.1, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = "rgba(255,255,255,0.85)";
+        g.beginPath();
+        g.arc(-2.2, 0.2, 1.5, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = "rgba(50,24,18,0.85)";
+        g.lineWidth = 2.4;
+        g.beginPath();
+        g.moveTo(-18, 0);
+        g.quadraticCurveTo(0, -12, 18, 0);
+        g.stroke();
+        g.strokeStyle = "rgba(40,18,14,0.55)";
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(-16, 6);
+        g.quadraticCurveTo(0, 14, 16, 6);
+        g.stroke();
+        g.restore();
+      }
+      eye(196, female ? -0.06 : 0.03);
+      eye(316, female ? 0.06 : -0.02);
+      const bridge = g.createLinearGradient(236, 300, 276, 300);
+      bridge.addColorStop(0, "rgba(40,18,12,0.28)");
+      bridge.addColorStop(0.5, "rgba(255,240,230,0.18)");
+      bridge.addColorStop(1, "rgba(40,18,12,0.28)");
+      g.fillStyle = bridge;
+      g.beginPath();
+      g.moveTo(246, 330);
+      g.quadraticCurveTo(256, 400, 228, 446);
+      g.quadraticCurveTo(256, 458, 284, 446);
+      g.quadraticCurveTo(256, 400, 266, 330);
+      g.fill();
+      g.fillStyle = "rgba(30,12,10,0.55)";
+      g.beginPath();
+      g.ellipse(232, 448, 7, 4, 0.5, 0, Math.PI * 2);
+      g.ellipse(280, 448, 7, 4, -0.5, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = female ? "rgba(168,78,78,0.92)" : "rgba(150,86,78,0.9)";
+      g.beginPath();
+      g.moveTo(214, 508);
+      g.quadraticCurveTo(256, 496, 298, 508);
+      g.quadraticCurveTo(256, 522, 214, 508);
+      g.fill();
+      g.fillStyle = female ? "rgba(140,62,64,0.95)" : "rgba(124,68,64,0.92)";
+      g.beginPath();
+      g.moveTo(216, 512);
+      g.quadraticCurveTo(256, 534, 296, 512);
+      g.quadraticCurveTo(256, 522, 216, 512);
+      g.fill();
+      g.strokeStyle = "rgba(40,12,12,0.55)";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(220, 510);
+      g.quadraticCurveTo(256, 504, 292, 510);
+      g.stroke();
+      g.fillStyle = "rgba(20,10,8,0.22)";
+      g.beginPath();
+      g.ellipse(256, 548, 22, 8, 0, 0, Math.PI);
+      g.fill();
+      if (!female && seed % 3 !== 1) {
+        g.fillStyle = "rgba(24,14,10,0.13)";
+        for (let i = 0; i < 900; i++) {
+          g.fillRect(190 + Math.random() * 132, 470 + Math.random() * 90, 1.4, 1.4);
+        }
+      }
+      g.fillStyle = "rgba(255,255,255,0.04)";
+      for (let i = 0; i < 1200; i++) {
+        g.fillRect(140 + Math.random() * 230, 180 + Math.random() * 400, 1, 1);
+      }
+    });
+  }
+
+  function curvedFace() {
+    return geo("curvedFace", function () {
+      const face = new THREE.PlaneGeometry(0.19, 0.25, 14, 18);
+      const pos = face.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const nx = x / 0.095;
+        const ny = y / 0.125;
+        let z = 0.016 * Math.max(0, 1 - nx * nx * 0.85) * Math.max(0, 1 - ny * ny * 0.35);
+        const ndx = nx;
+        const ndy = ny - 0.02;
+        z += 0.02 * Math.exp(-(ndx * ndx) / 0.06 - (ndy * ndy) / 0.1);
+        pos.setZ(i, pos.getZ(i) + z);
+      }
+      face.computeVertexNormals();
+      return face;
+    });
+  }
+
   CDNS.makePerson = function (opt) {
     opt = opt || {};
     const seed = Math.abs(opt.seed | 0) + ((opt.skin || 0) % 97);
@@ -184,13 +389,13 @@ window.CDNS = window.CDNS || {};
     const skinPalette = [0xe0b89a, 0xc48a62, 0x8d552f, 0xd7a07c, 0xa86b42, 0x6e422c, 0xf0c8aa, 0x5c3828];
     const skinC = opt.skin || skinPalette[seed % skinPalette.length];
     const hairC = opt.hair || [0x1a120e, 0x3a2414, 0x0e0c0a, 0x6a5030, 0x2a1c14, 0xc8b48a][seed % 6];
-    const skin = new THREE.MeshStandardMaterial({ color: skinC, map: poreTex(), roughness: 0.7 });
-    const cloth = new THREE.MeshStandardMaterial({ color: opt.shirt || 0x243044, roughness: 0.86, map: fabricTex() });
-    const pants = new THREE.MeshStandardMaterial({ color: opt.pants || 0x1c1e24, roughness: 0.9, map: fabricTex() });
+    const skin = new THREE.MeshStandardMaterial({ color: skinC, map: poreTex(), roughness: 0.62, emissive: skinC, emissiveIntensity: 0.12 });
+    const cloth = new THREE.MeshStandardMaterial({ color: opt.shirt || 0x243044, roughness: 0.9, map: fabricTex(), emissive: opt.shirt || 0x243044, emissiveIntensity: 0.08 });
+    const pants = new THREE.MeshStandardMaterial({ color: opt.pants || 0x1c1e24, roughness: 0.92, map: fabricTex(), emissive: opt.pants || 0x1c1e24, emissiveIntensity: 0.06 });
     const hairM = new THREE.MeshStandardMaterial({ color: hairC, roughness: 0.75 });
     const shoe = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.4 });
     const coatC = opt.coat || 0;
-    const coat = coatC ? new THREE.MeshStandardMaterial({ color: coatC, roughness: 0.9, map: fabricTex(), side: THREE.DoubleSide }) : null;
+    const coat = coatC ? new THREE.MeshStandardMaterial({ color: coatC, roughness: 0.92, map: fabricTex(), side: THREE.DoubleSide, emissive: coatC, emissiveIntensity: 0.07 }) : null;
 
     const body = new THREE.Group();
     g.add(body);
@@ -242,91 +447,37 @@ window.CDNS = window.CDNS || {};
     mesh(spine, geo("neck", function () { return new THREE.CylinderGeometry(0.045, 0.054, 0.12, 12); }), skin, 0, 0.6, 0);
 
     const head = new THREE.Group();
-    head.position.set(0, 0.74, 0.012);
+    head.position.set(0, 0.7, 0.02);
     spine.add(head);
-    const skull = mesh(head, geo("skull", function () { return new THREE.SphereGeometry(0.096, 24, 18); }), skin, 0, 0.01, -0.008);
-    skull.scale.set(0.9, 1.08, 0.96);
-    const jaw = mesh(head, geo("jaw", function () { return new THREE.SphereGeometry(0.07, 16, 12); }), skin, 0, -0.052, 0.016);
-    jaw.scale.set(female ? 0.76 : 0.94, 0.58, 0.78);
-    const chin = mesh(head, geo("chin", function () { return new THREE.SphereGeometry(0.026, 12, 8); }), skin, 0, -0.086, 0.042);
-    chin.scale.set(female ? 0.75 : 1, 0.65, 0.75);
-    const brow = mesh(head, geo("brow", function () { return new THREE.BoxGeometry(0.11, 0.012, 0.02); }), skin, 0, 0.038, 0.07);
-    brow.rotation.x = -0.4;
-    [-1, 1].forEach(function (k) {
-      const cheek = mesh(head, geo("cheek", function () { return new THREE.SphereGeometry(0.028, 10, 8); }), skin, k * 0.052, -0.028, 0.042);
-      cheek.scale.set(1.15, 0.65, 0.55);
+    const skull = mesh(head, geo("skull", function () { return new THREE.SphereGeometry(0.09, 28, 20); }), skin, 0, 0.015, -0.012);
+    skull.scale.set(0.9, 1.16, 0.96);
+    const portrait = portraitTex(skinC, hairC, seed, female);
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: portrait,
+      roughness: 0.58,
+      metalness: 0,
+      emissive: new THREE.Color(skinC),
+      emissiveIntensity: 0.42,
+      emissiveMap: portrait,
+      transparent: true,
+      alphaTest: 0.4
     });
-    const white = new THREE.MeshStandardMaterial({ color: 0xf3f0e8, roughness: 0.22 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x100c0a, roughness: 0.3 });
-    const irisM = new THREE.MeshStandardMaterial({ color: [0x3a2414, 0x2a4a62, 0x3d5a32, 0x1a140e, 0x6a5a32][seed % 5], roughness: 0.18 });
-    const lip = new THREE.MeshStandardMaterial({ color: female ? 0xc45a58 : 0xa85a52, roughness: 0.42 });
+    const face = mesh(head, curvedFace(), faceMat, 0, 0.0, 0.048);
+    face.scale.set(female ? 1.18 : 1.24, 1.32, 1);
     [-1, 1].forEach(function (k) {
-      const socket = mesh(head, geo("socket", function () { return new THREE.SphereGeometry(0.016, 10, 8); }), dark, k * 0.028, 0.012, 0.055);
-      socket.scale.set(1.15, 0.62, 0.45);
-      mesh(head, geo("eye", function () { return new THREE.SphereGeometry(0.0105, 14, 12); }), white, k * 0.028, 0.011, 0.062);
-      mesh(head, geo("iris", function () { return new THREE.SphereGeometry(0.0054, 12, 8); }), irisM, k * 0.028, 0.011, 0.07);
-      mesh(head, geo("pupil", function () { return new THREE.SphereGeometry(0.0026, 8, 6); }), dark, k * 0.028, 0.011, 0.074);
-      const lid = mesh(head, geo("lid", function () { return new THREE.SphereGeometry(0.012, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5); }), skin, k * 0.028, 0.016, 0.06);
-      lid.rotation.x = -0.55;
-      const lash = mesh(head, geo("lash", function () { return new THREE.BoxGeometry(0.02, 0.003, 0.004); }), hairM, k * 0.028, 0.02, 0.072);
-      lash.rotation.x = -0.5;
-      const ear = mesh(head, geo("ear", function () { return new THREE.SphereGeometry(0.018, 10, 8); }), skin, k * 0.084, -0.01, -0.01);
-      ear.scale.set(0.32, 0.95, 0.5);
-      const bowl = mesh(head, geo("earbowl", function () { return new THREE.SphereGeometry(0.01, 8, 6); }), skin, k * 0.096, -0.006, 0);
-      bowl.scale.set(0.4, 0.65, 0.28);
-      const eb = mesh(head, geo("ebrow", function () { return new THREE.BoxGeometry(0.024, 0.004, 0.006); }), hairM, k * 0.028, 0.026, 0.074);
-      eb.rotation.z = female ? -k * 0.18 : k * 0.08;
-      eb.rotation.x = -0.35;
+      const ear = mesh(head, geo("sideEar", function () { return new THREE.SphereGeometry(0.016, 10, 8); }), skin, k * 0.082, -0.012, -0.005);
+      ear.scale.set(0.42, 1.05, 0.55);
     });
-    const bridge = mesh(head, geo("nbridge", function () { return new THREE.BoxGeometry(0.01, 0.03, 0.012); }), skin, 0, 0.002, 0.078);
-    bridge.rotation.x = -0.2;
-    const tip = mesh(head, geo("nosetip", function () { return new THREE.SphereGeometry(0.01, 12, 8); }), skin, 0, -0.016, 0.086);
-    tip.scale.set(1.05, 0.7, 0.8);
-    [-1, 1].forEach(function (k) {
-      const wing = mesh(head, geo("wing", function () { return new THREE.SphereGeometry(0.006, 8, 6); }), skin, k * 0.008, -0.02, 0.08);
-      wing.scale.set(1, 0.5, 0.65);
-    });
-    mesh(head, geo("slot", function () { return new THREE.BoxGeometry(0.026, 0.003, 0.004); }), dark, 0, -0.052, 0.078);
-    const upLip = mesh(head, geo("ulip", function () { return new THREE.SphereGeometry(0.012, 10, 8); }), lip, 0, -0.047, 0.08);
-    upLip.scale.set(1.15, 0.28, 0.35);
-    const loLip = mesh(head, geo("llip", function () { return new THREE.SphereGeometry(0.011, 10, 8); }), lip, 0, -0.056, 0.078);
-    loLip.scale.set(1.05, 0.32, 0.32);
-    const style = opt.hairStyle != null ? opt.hairStyle : (female ? [1, 2, 4][seed % 3] : [0, 0, 3, 4][seed % 4]);
-    if (style !== 3) {
-      const cap = mesh(head, geo("haircap", function () { return new THREE.SphereGeometry(0.108, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58); }), hairM, 0, 0.012, -0.012);
-      cap.scale.set(1.0, 0.92, 1.04);
-      cap.rotation.x = -0.42;
-      const fringe = mesh(head, geo("fringe", function () { return new THREE.BoxGeometry(0.12, 0.02, 0.03); }), hairM, 0, 0.04, 0.07);
-      fringe.rotation.x = -0.5;
-      if (style === 1) {
-        [-1, 1].forEach(function (k) {
-          const sideH = mesh(head, geo("sidehair", function () { return new THREE.SphereGeometry(0.03, 8, 6); }), hairM, k * 0.07, -0.02, 0);
-          sideH.scale.set(0.55, 1.8, 0.7);
-        });
-      }
-    }
+    const style = opt.hairStyle != null ? opt.hairStyle : (female ? seed % 3 : (seed % 2));
+    const cap = mesh(head, geo("haircap", function () { return new THREE.SphereGeometry(0.096, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.46); }), hairM, 0, 0.062, -0.028);
+    cap.scale.set(0.98, 0.5, 0.9);
+    cap.rotation.x = -0.08;
     if (style === 1) {
-      const back = mesh(head, geo("hairlong", function () { return new THREE.CylinderGeometry(0.1, 0.12, 0.26, 16, 1, true, 0.9, Math.PI * 2 - 1.8); }), hairM, 0, -0.09, -0.01);
+      const back = mesh(head, geo("hairlong", function () { return new THREE.CylinderGeometry(0.09, 0.11, 0.22, 16, 1, true); }), hairM, 0, -0.04, -0.03);
       back.material = hairM.clone();
       back.material.side = THREE.DoubleSide;
-      back.scale.set(0.95, 1, 1);
     } else if (style === 2) {
-      mesh(head, geo("bun", function () { return new THREE.SphereGeometry(0.045, 12, 10); }), hairM, 0, 0.09, -0.08);
-    } else if (style === 4) {
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * Math.PI * 2;
-        if (Math.sin(a) > 0.55) continue;
-        const curl = mesh(head, geo("curl", function () { return new THREE.IcosahedronGeometry(0.03, 0); }), hairM, Math.cos(a) * 0.085, 0.06 + (i % 3) * 0.015, Math.sin(a) * 0.09 - 0.01);
-        curl.rotation.set(i, i * 2, 0);
-      }
-    }
-    if (seed % 5 === 2) {
-      const frameM = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.3, metalness: 0.6 });
-      [-1, 1].forEach(function (k) {
-        const rim = mesh(head, geo("rim", function () { return new THREE.TorusGeometry(0.019, 0.0025, 6, 16); }), frameM, k * 0.034, 0.012, 0.099);
-        rim.scale.y = 0.8;
-      });
-      mesh(head, geo("bridge", function () { return new THREE.BoxGeometry(0.03, 0.003, 0.003); }), frameM, 0, 0.016, 0.1);
+      mesh(head, geo("bun", function () { return new THREE.SphereGeometry(0.04, 12, 10); }), hairM, 0, 0.1, -0.04);
     }
 
     const sleeve = coat || cloth;
@@ -335,8 +486,8 @@ window.CDNS = window.CDNS || {};
       const sh = new THREE.Group();
       sh.position.set(side * (female ? 0.17 : 0.2), 0.48, 0);
       spine.add(sh);
-      const delt = mesh(sh, geo("delt", function () { return new THREE.SphereGeometry(0.055, 12, 10); }), sleeve, side * 0.01, 0.02, 0);
-      delt.scale.set(1.35, 0.62, 0.85);
+      const delt = mesh(sh, geo("delt", function () { return new THREE.SphereGeometry(0.05, 12, 10); }), sleeve, side * 0.02, 0.01, 0);
+      delt.scale.set(0.85, 0.42, 0.62);
       mesh(sh, geo("uarm", function () { return new THREE.CylinderGeometry(0.052, 0.04, 0.28, 12); }), sleeve, 0, -0.15, 0);
       const el = new THREE.Group();
       el.position.y = -0.28;
