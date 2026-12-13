@@ -124,44 +124,53 @@ CDNS.orders.forEach(function (o) {
 
 CDNS.buildings = [
   {
-    id: "holt", name: "The Holt Walk-Up", addr: "14 Holt Street", street: "Holt",
-    x: 108, z: -30, w: 18, d: 13, floors: 4, rise: 3.15, wall: 0x6e4638, trim: 0x3a241c,
+    id: "holt", name: "The Holt Walk-Up", addr: "14 Holt Street", street: "Holt", side: 1, style: "brick",
+    x: 108, w: 18, d: 14, floors: 4, rise: 3.15, wall: 0x7a4232, trim: 0xb8ab94, door: 0x2a3a2c,
     units: [
       { dest: "holt_3b", floor: 3, unit: "3B", who: "Chen", slot: 1 },
       { dest: "holt_1c", floor: 1, unit: "1C", who: "Ortega", slot: 2 }
     ]
   },
   {
-    id: "calder", name: "The Calder", addr: "220 Mercer Avenue", street: "Mercer",
-    x: 178, z: -32, w: 22, d: 16, floors: 4, rise: 3.2, wall: 0xc2b49a, trim: 0x1c1a18,
+    id: "calder", name: "The Calder", addr: "220 Mercer Avenue", street: "Mercer", side: -1, style: "stone",
+    x: 178, w: 22, d: 16, floors: 5, rise: 3.2, wall: 0xc2b49a, trim: 0x2a2620, door: 0x1c1a18, hotel: true,
     desk: true,
     units: [
       { dest: "calder_desk", floor: 1, unit: "Desk", who: "Desk", slot: -1 },
-      { dest: "calder_305", floor: 3, unit: "305", who: "305", slot: 2 }
+      { dest: "calder_305", floor: 3, unit: "305", who: "Guest", slot: 2 }
     ]
   },
   {
-    id: "keene", name: "Keene Court", addr: "41 Keene Court", street: "Keene",
-    x: 252, z: -30, w: 20, d: 14, floors: 6, rise: 3.1, wall: 0x3e4a55, trim: 0x1a2228,
+    id: "keene", name: "Keene Court", addr: "41 Keene Court", street: "Keene", side: 1, style: "concrete",
+    x: 252, w: 20, d: 14, floors: 6, rise: 3.1, wall: 0x7c8186, trim: 0x2a3036, door: 0x3a4a5a,
     units: [
       { dest: "keene_2a", floor: 2, unit: "2A", who: "Voss", slot: 0 },
       { dest: "keene_5c", floor: 5, unit: "5C", who: "Ito", slot: 2 }
     ]
   },
   {
-    id: "silt", name: "Silt House", addr: "9 Silt House", street: "Silt",
-    x: 328, z: -31, w: 18, d: 14, floors: 5, rise: 3.15, wall: 0x5c4a3c, trim: 0x2a2218,
+    id: "silt", name: "Silt House", addr: "9 Silt House", street: "Silt", side: -1, style: "brick",
+    x: 328, w: 18, d: 14, floors: 5, rise: 3.15, wall: 0x5a3e30, trim: 0xd0c4aa, door: 0x4a2a20,
     units: [
       { dest: "silt_1b", floor: 1, unit: "1B", who: "Dalal", slot: 1 },
       { dest: "silt_4d", floor: 4, unit: "4D", who: "Adeyemi", slot: 3 }
     ]
   },
   {
-    id: "marrow", name: "Marrow Arms", addr: "700 Marrow Arms", street: "Marrow",
-    x: 404, z: -33, w: 22, d: 15, floors: 7, rise: 3.05, wall: 0x2e343c, trim: 0x14181c,
+    id: "marrow", name: "Marrow Arms", addr: "700 Marrow Arms", street: "Marrow", side: 1, style: "tile",
+    x: 404, w: 22, d: 15, floors: 7, rise: 3.05, wall: 0x2e343c, trim: 0x8a8070, door: 0x20262c,
     units: [
       { dest: "marrow_6a", floor: 6, unit: "6A", who: "Pell", slot: 0 },
       { dest: "marrow_2b", floor: 2, unit: "2B", who: "Briggs", slot: 1 }
     ]
   }
 ];
+
+CDNS.buildings.forEach(function (b) {
+  b.z = b.side > 0 ? -20.2 - b.d / 2 : 1.4 + b.d / 2;
+  b.front = b.side > 0 ? -20.2 : 1.4;
+});
+
+CDNS.surnames = ["Hale", "Moreau", "Kowalski", "Brandt", "Achebe", "Lindqvist", "Farrow", "Reyes", "Novak", "Ashby",
+  "Whitlock", "Duarte", "Pryce", "Sato", "Gallo", "Quinn", "Marsh", "Ibarra", "Kessler", "Varga", "Doyle", "Okafor",
+  "Tran", "Rook", "Halloran", "Vance", "Petrov", "Lowe", "Castell", "Yusuf", "Abbott", "Crane", "Delacroix", "Mbeki"];
