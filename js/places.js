@@ -908,6 +908,94 @@ window.CDNS = window.CDNS || {};
     }, 2.6);
   }
 
+  function hangClipboard(api) {
+    const x = -4.55;
+    const y = 1.45;
+    const z = 18.28;
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a6240, roughness: 0.62, emissive: 0x3a2414, emissiveIntensity: 0.35 });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.86, 0.045), wood);
+    group.add(board);
+    const paper = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.48, 0.66),
+      new THREE.MeshBasicMaterial({ map: clipboardPaper() })
+    );
+    paper.position.set(0, -0.02, 0.035);
+    group.add(paper);
+    const clip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.09, 0.03),
+      new THREE.MeshBasicMaterial({ color: 0xd5dbe2 })
+    );
+    clip.position.set(0, 0.34, 0.04);
+    group.add(clip);
+    const peg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.06, 0.03),
+      new THREE.MeshBasicMaterial({ color: 0x2a2c30 })
+    );
+    peg.position.set(0, 0.48, 0.03);
+    group.add(peg);
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.7, 0.16),
+      new THREE.MeshBasicMaterial({ map: clipboardLabel(), transparent: true })
+    );
+    label.position.set(0, 0.62, 0.04);
+    group.add(label);
+    api.scene.add(group);
+    CDNS.wallClip = group;
+    api.use(function () { return { x: x + 0.15, y: y, z: z + 0.85 }; }, function () {
+      if (!api.hasClip()) return "E  take the clipboard";
+      if (api.allDone()) return "E  hang the clipboard";
+      return "";
+    }, function () { api.clockIn(); }, 2.2);
+  }
+
+  function clipboardLabel() {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 128;
+    const g = c.getContext("2d");
+    g.fillStyle = "#241c14";
+    g.fillRect(0, 0, 512, 128);
+    g.fillStyle = "#f3e7c4";
+    g.font = "bold 64px Georgia, serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText("CLIPBOARD", 256, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function clipboardPaper() {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 360;
+    const g = c.getContext("2d");
+    g.fillStyle = "#efe3c8";
+    g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = "#c4b498";
+    g.lineWidth = 2;
+    g.strokeRect(10, 10, 236, 340);
+    g.fillStyle = "#3a2c1c";
+    g.font = "bold 28px Georgia, serif";
+    g.textAlign = "center";
+    g.fillText("NIGHT SHEET", 128, 52);
+    g.strokeStyle = "rgba(90,70,40,0.35)";
+    g.lineWidth = 1;
+    for (let i = 0; i < 8; i++) {
+      const ly = 90 + i * 30;
+      g.strokeRect(28, ly, 22, 22);
+      g.beginPath();
+      g.moveTo(62, ly + 16);
+      g.lineTo(214, ly + 16);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   CDNS.buildWarehouse = function (api) {
     CDNS.mapBlocks = CDNS.mapBlocks || [];
     CDNS.mapBlocks.push({ x: 0, z: 48, w: 84, d: 28 });
@@ -953,13 +1041,7 @@ window.CDNS = window.CDNS || {};
     }
     if (api.garage) api.garage({ x: 0, z: 18, w: 7.7, h: 4.4 });
     api.sign("NIGHT DEPOT", 0, 6.35, 17.62, 0, 6.2, 0.72, "#1c1812", "#f0e2b0");
-    api.addBox(0.55, 0.7, 0.12, -4.2, 1.5, 19.2, 0xc8b080, { solid: false, emit: 0x665030 });
-    api.sign("TIME CLOCK", -4.2, 2.2, 19.3, 0, 1.5, 0.28, "#222", "#f0e6c8");
-    api.use(function () { return { x: -4.2, y: 1.5, z: 19.6 }; }, function () {
-      if (!api.hasClip()) return "Clock in — take clipboard";
-      if (api.allDone()) return "Clock out";
-      return "Time clock";
-    }, function () { api.clockIn(); });
+    hangClipboard(api);
 
     api.addBox(4.2, 0.95, 1.3, 8, 0.48, 22, 0x4a4038);
     api.sign("PACK / SCAN", 8, 1.8, 22.8, 0, 2.2, 0.32, "#243028", "#d5e6cf");
@@ -2009,6 +2091,72 @@ window.CDNS = window.CDNS || {};
     I.add("leaf", S.ico, S.leaf, x + 0.5, 4.4, z - 0.3, 0.9, 1.0, 0.9, 0, k, 0);
   }
 
+  function yardFence(api, x0, z0, x1, z1, gate) {
+    const h = 2.25;
+    const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+    const span = Math.hypot(x1 - x0, z1 - z0);
+    const midX = (x0 + x1) / 2;
+    const midZ = (z0 + z1) / 2;
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext("2d");
+    g.strokeStyle = "rgba(70, 76, 82, 0.95)";
+    g.lineWidth = 1.4;
+    for (let i = -64; i <= 128; i += 14) {
+      g.beginPath();
+      g.moveTo(i, 0);
+      g.lineTo(i + 64, 64);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(i, 64);
+      g.lineTo(i + 64, 0);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(span / 0.42, (h * 0.82) / 0.42);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const link = new THREE.Mesh(
+      new THREE.PlaneGeometry(span, h * 0.82),
+      new THREE.MeshBasicMaterial({ map: tex, color: 0x8a9298, transparent: true, side: THREE.DoubleSide, alphaTest: 0.2 })
+    );
+    link.position.set(midX, h * 0.5, midZ);
+    if (!alongX) link.rotation.y = Math.PI / 2;
+    api.scene.add(link);
+    const posts = Math.max(2, Math.round(span / 2.2));
+    for (let i = 0; i <= posts; i++) {
+      const t = i / posts;
+      const px = x0 + (x1 - x0) * t;
+      const pz = z0 + (z1 - z0) * t;
+      const post = api.addBox(0.09, h, 0.09, px, h / 2, pz, 0x737b80, { solid: false });
+      post.material.metalness = 0.78;
+      post.material.roughness = 0.28;
+    }
+    const top = api.addBox(alongX ? span : 0.05, 0.055, alongX ? 0.05 : span, midX, h - 0.05, midZ, 0x9aa3a8, { solid: false });
+    top.material.metalness = 0.72;
+    top.material.roughness = 0.3;
+    const low = api.addBox(alongX ? span : 0.04, 0.045, alongX ? 0.04 : span, midX, 0.16, midZ, 0x9aa3a8, { solid: false });
+    low.material.metalness = 0.72;
+    low.material.roughness = 0.3;
+    if (gate) {
+      const gx = alongX ? 1 : 0;
+      const gz = alongX ? 0 : 1;
+      [-1.15, 0, 1.15].forEach(function (d) {
+        const bar = api.addBox(0.07, h * 0.88, 0.06, midX + d * gx, h * 0.46, midZ + d * gz, 0xb4bcc2, { solid: false });
+        bar.material.metalness = 0.8;
+        bar.material.roughness = 0.25;
+      });
+      [0.22, h * 0.78].forEach(function (gy) {
+        const rail = api.addBox(alongX ? 2.4 : 0.06, 0.07, alongX ? 0.06 : 2.4, midX, gy, midZ, 0xb4bcc2, { solid: false });
+        rail.material.metalness = 0.8;
+        rail.material.roughness = 0.25;
+      });
+    }
+    if (alongX) api.block(Math.min(x0, x1), Math.max(x0, x1), 0, h, midZ - 0.22, midZ + 0.22);
+    else api.block(midX - 0.22, midX + 0.22, 0, h, Math.min(z0, z1), Math.max(z0, z1));
+  }
+
   CDNS.buildCity = function (api) {
     CDNS.mapBlocks = CDNS.mapBlocks || [];
     const S = sharedMats();
@@ -2035,12 +2183,25 @@ window.CDNS = window.CDNS || {};
     I.add("edge", S.box, S.trimMat(0xc8c4b8), roadCx, 0.085, -3.8, roadLen, 0.01, 0.12);
     CDNS.drive.push({ minx: -18, maxx: xEnd, minz: -16.4, maxz: -3.6 });
 
-    const lot = api.addBox(92, 0.1, 18.4, 3, 0.05, 8.75, 0x24262a, { floor: true, solid: false });
-    CDNS.texBox(lot, CDNS.asphaltTex(11, 2.3), 0xa8a8a8);
-    for (let k = 0; k < 12; k++) {
+    const lot = api.addBox(54.2, 0.1, 18.4, -0.5, 0.05, 8.75, 0x24262a, { floor: true, solid: false });
+    CDNS.texBox(lot, CDNS.asphaltTex(6.5, 2.3), 0xa8a8a8);
+    for (let k = 0; k < 5; k++) {
       I.add("lotline", S.box, S.trimMat(0xe0dcc8), 14 + k * 2.8, 0.105, 13.5, 0.1, 0.01, 5);
+    }
+    for (let k = 4; k < 7; k++) {
       I.add("lotline", S.box, S.trimMat(0xe0dcc8), -36 + k * 2.8, 0.105, 13.5, 0.1, 0.01, 5);
     }
+    yardFence(api, 26.5, 18.15, 26.5, -3.45, true);
+    yardFence(api, -27.6, 18.15, -27.6, -3.45, true);
+    api.block(26.7, 52, 0, 3.2, -3.55, 18.2);
+    api.block(-70, -27.8, 0, 3.2, -3.55, 18.2);
+    api.block(-70, -42.45, 0, 3.2, -3.55, 140);
+    api.block(42.45, 70, 0, 3.2, 18.05, 140);
+    api.block(-42.4, 42.4, 0, 3.2, 128.7, 155);
+    api.block(-80, 530, 0, 3.2, -100, -82);
+    api.block(-80, 530, 0, 3.2, 155, 190);
+    api.block(-80, -70, 0, 3.2, -100, 190);
+    api.block(515, 545, 0, 3.2, -100, 190);
     CDNS.drive.push({ minx: -40, maxx: 47, minz: -3.8, maxz: 17.0 });
     CDNS.drive.push({ minx: 50, maxx: 74, minz: -37, maxz: -16 });
 
@@ -2083,6 +2244,21 @@ window.CDNS = window.CDNS || {};
     clad(api.addBox(14, 18, 60, xEnd + 9, 9, -16, 0x4a4e52), "concrete", 0x6c7074, 60, 18);
     CDNS.mapBlocks.push({ x: -32, z: -25, w: 14, d: 42 });
     CDNS.mapBlocks.push({ x: xEnd + 9, z: -16, w: 14, d: 60 });
+    const wallWest = xEnd + 2;
+    let endHouse = null;
+    CDNS.mapBlocks.forEach(function (b) {
+      if (b.z < -18 && b.x > 420) {
+        const east = b.x + b.w / 2;
+        if (!endHouse || east > endHouse.east) endHouse = { b: b, east: east };
+      }
+    });
+    if (endHouse && endHouse.east < wallWest - 0.05) {
+      const gap = wallWest - endHouse.east;
+      const b = endHouse.b;
+      api.addBox(gap + 0.2, 16, b.d, endHouse.east + gap / 2, 8, b.z, 0x5a5048);
+    }
+    yardFence(api, 458, 15.2, 490, 15.2, true);
+    yardFence(api, 490, 15.2, 490, 33.2, false);
     api.sign("FOUNDRY", -24.9, 9, -12, Math.PI / 2, 5, 1, "#1a1410", "#8a7a5a");
 
     CDNS.buildings.forEach(function (b) { CDNS.buildApartment(api, b, I); });
