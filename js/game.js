@@ -473,7 +473,7 @@
     if (tv.open) {
       const dx = player.x - 18;
       const dz = player.z - 19;
-      if (paused || driving || dx * dx + dz * dz > 8 * 8) tv.open = false;
+      if (paused || driving || dx * dx + dz * dz > 8 * 8) { tv.open = false; clearKeys(); }
     }
     el.hidden = !tv.open;
     if (tv.screen) tv.screen.visible = !!tv.open;
@@ -1476,8 +1476,23 @@
   canvas.addEventListener("click", function () {
     if (started && !paused && !finished && document.pointerLockElement !== canvas) canvas.requestPointerLock();
   });
+  let skipLook = 0;
+  function clearKeys() {
+    for (const code in keys) keys[code] = false;
+  }
+  document.addEventListener("pointerlockchange", function () {
+    clearKeys();
+    skipLook = 3;
+  });
+  window.addEventListener("blur", clearKeys);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) clearKeys();
+  });
   document.addEventListener("mousemove", function (e) {
     if (document.pointerLockElement !== canvas || paused) return;
+    if (CDNS.cctv && CDNS.cctv.open) return;
+    if (skipLook > 0) { skipLook--; return; }
+    if (Math.abs(e.movementX) > 180 || Math.abs(e.movementY) > 180) return;
     const s = sens * (clipUp ? 0.45 : 1);
     if (driving) {
       lookYaw = Math.max(-1.1, Math.min(1.1, lookYaw - e.movementX * 0.0022 * s));
@@ -1489,6 +1504,11 @@
   });
   document.addEventListener("keydown", function (e) {
     keys[e.code] = true;
+    if (CDNS.cctv && CDNS.cctv.open && !e.repeat) {
+      if (e.code === "KeyA") { shiftCam(-1); keys.KeyA = false; return; }
+      if (e.code === "KeyD") { shiftCam(1); keys.KeyD = false; return; }
+      if (e.code === "KeyE") { CDNS.cctv.open = false; clearKeys(); return; }
+    }
     if (e.repeat) return;
     if (!started) return;
     if (e.code === "Escape") {
@@ -1687,9 +1707,10 @@
         camera.rotation.set(lookPitch, van.yaw + lookYaw, 0, "YXZ");
         vm.root.visible = false;
       } else {
-        vm.root.visible = true;
+        vm.root.visible = !(CDNS.cctv && CDNS.cctv.open);
         let mx = 0;
         let mz = 0;
+        const watching = CDNS.cctv && CDNS.cctv.open;
         if (keys.ArrowLeft) player.yaw += 1.6 * dt * sens;
         if (keys.ArrowRight) player.yaw -= 1.6 * dt * sens;
         if (keys.ArrowUp) player.pitch = Math.min(1.15, player.pitch + 1.1 * dt);
@@ -1697,10 +1718,10 @@
         const speed = (keys.ShiftLeft || keys.ShiftRight) && !held ? 5.2 : held ? 3.2 : 3.7;
         const f = fwd(player.yaw);
         const r = right(player.yaw);
-        if (keys.KeyW) { mx += f.x; mz += f.z; }
-        if (keys.KeyS) { mx -= f.x; mz -= f.z; }
-        if (keys.KeyA) { mx -= r.x; mz -= r.z; }
-        if (keys.KeyD) { mx += r.x; mz += r.z; }
+        if (!watching && keys.KeyW) { mx += f.x; mz += f.z; }
+        if (!watching && keys.KeyS) { mx -= f.x; mz -= f.z; }
+        if (!watching && keys.KeyA) { mx -= r.x; mz -= r.z; }
+        if (!watching && keys.KeyD) { mx += r.x; mz += r.z; }
         const mag = Math.hypot(mx, mz);
         moving = mag > 0 && !clipLarge;
         if (moving) {
@@ -1738,7 +1759,8 @@
     syncVan();
     const u = !driving && started && !paused ? nearestUse() : null;
     let prompt = "";
-    if (driving && started) prompt = "E  get out";
+    if (CDNS.cctv && CDNS.cctv.open && started) prompt = "A / D  switch     E  close";
+    else if (driving && started) prompt = "E  get out";
     else if (u) prompt = u.prompt();
     else if (!driving && vanNear() && started) prompt = "E  get in";
     hud.prompt.textContent = prompt;
@@ -1749,12 +1771,18 @@
     if (started) refresh();
     if (mapUp) drawMap();
     syncCams();
-    budgetLights(camera.position.x, camera.position.y, camera.position.z);
-    renderCctv();
     const fovGoal = clipUp ? 56 : (driving ? 62 : 68);
     camera.fov += (fovGoal - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+    const watch = CDNS.cctv && CDNS.cctv.open && CDNS.cctv.cams[CDNS.cctv.index];
+    if (watch) {
+      const feed = CDNS.cctv.cams[CDNS.cctv.index];
+      budgetLights(feed.position.x, feed.position.y, feed.position.z);
+      renderer.render(scene, feed);
+    } else {
+      budgetLights(camera.position.x, camera.position.y, camera.position.z);
+      renderer.render(scene, camera);
+    }
   }
   frame();
 })();
