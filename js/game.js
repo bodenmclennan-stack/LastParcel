@@ -884,7 +884,7 @@
     o.stop(ctx.currentTime + dur);
   }
   function screech(dist) {
-    const v = 0.35 + Math.max(0, 1 - dist / 30) * 0.65;
+    const v = 0.42 + Math.max(0, 1 - dist / 58) * 0.58;
     noiseBurst(1.3, 3200, 500, v * 0.55, 7);
     noiseBurst(0.9, 1100, 260, v * 0.4, 3);
     sweep(420, 95, 1.2, "sawtooth", 0.06 * v);
@@ -892,15 +892,20 @@
   }
 
   const fearEl = document.createElement("div");
-  fearEl.style.cssText = "position:fixed;inset:0;pointer-events:none;opacity:0;z-index:5;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 35%, rgba(70,0,0,0.55) 70%, rgba(20,0,0,0.95) 100%);";
+  fearEl.style.cssText = "position:fixed;inset:0;pointer-events:none;opacity:0;z-index:5;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 28%, rgba(90,0,0,0.62) 68%, rgba(12,0,0,0.97) 100%);";
   document.body.appendChild(fearEl);
   const blackEl = document.createElement("div");
   blackEl.style.cssText = "position:fixed;inset:0;pointer-events:none;opacity:0;z-index:6;background:#000;";
   document.body.appendChild(blackEl);
+  const stingEl = document.createElement("div");
+  stingEl.style.cssText = "position:fixed;inset:0;pointer-events:none;opacity:0;z-index:7;background:radial-gradient(circle at center, #fff 0%, #ffd0c8 38%, #3a0000 100%);";
+  document.body.appendChild(stingEl);
   let fear = 0;
   let heartT = 0;
   let shake = 0;
   let blackT = 0;
+  let sting = 0;
+  let stingHold = 0;
 
   function updateLurker(dt) {
     const mesh = lurker.mesh;
@@ -922,26 +927,45 @@
     const t = performance.now() / 1000;
     if (lurker.mode === "grab") {
       lurker.grabT -= dt;
-      const k = Math.min(1, (0.9 - lurker.grabT) / 0.25);
+      const k = Math.min(1, 1 - lurker.grabT / 1.35);
+      const bite = k < 0.58 ? 0 : (k - 0.58) / 0.42;
+      const ease = k * k * (3 - 2 * k);
       player.x = lurker.gx;
       player.z = lurker.gz;
-      const gd = 3.0 - 0.95 * k;
+      const gd = lurker.gd0 + (1.72 - lurker.gd0) * ease;
       lurker.x = player.x - Math.sin(lurker.gyaw) * gd;
       lurker.z = player.z - Math.cos(lurker.gyaw) * gd;
+      mesh.visible = true;
       mesh.position.set(lurker.x, 0, lurker.z);
       mesh.rotation.y = lurker.gyaw;
-      player.yaw += (lurker.gyaw - player.yaw) * Math.min(1, dt * 14);
-      player.pitch += (0.4 - player.pitch) * Math.min(1, dt * 10);
-      shake = 0.05;
+      player.yaw += (lurker.gyaw - player.yaw) * Math.min(1, dt * 22);
+      const lookUp = 0.18 + ease * 0.48;
+      player.pitch += (lookUp - player.pitch) * Math.min(1, dt * 16);
+      shake = 0.02 + ease * 0.05 + bite * 0.16;
       fear = 1;
-      fearEl.style.opacity = "0.75";
+      fearEl.style.opacity = (0.48 + bite * 0.22).toFixed(3);
+      sting = bite * (Math.sin(t * 62) > 0 ? 0.95 : 0.2);
+      if (t - (lurker.grabBeat || 0) > 0.16 - bite * 0.08) {
+        lurker.grabBeat = t;
+        tone(36 + bite * 40, 0.09, "sine", 0.1 + bite * 0.16);
+      }
       CDNS.animateLurker(mesh, lurker.phase, 0, t, 1);
       const U = mesh.userData;
-      U.spine.rotation.x = 0.6 + 0.42 * k;
-      U.head.rotation.x = -0.6 - 0.15 * k + Math.sin(t * 31) * 0.04;
-      U.head.rotation.z = Math.sin(t * 23) * 0.1;
-      U.jaw.rotation.x = 1.0 + Math.sin(t * 40) * 0.1;
-      U.arms.forEach(function (a, i) { a.rotation.x = -1.5; a.rotation.z = (i ? 1 : -1) * 0.75; });
+      U.spine.rotation.x = 0.48 + 0.32 * ease;
+      U.head.rotation.x = -0.42 - 0.22 * ease + Math.sin(t * 36) * (0.04 + bite * 0.1);
+      U.head.rotation.z = Math.sin(t * 27) * (0.06 + bite * 0.16);
+      U.jaw.rotation.x = 0.55 + 0.7 * ease + Math.sin(t * 50) * (0.05 + bite * 0.16);
+      U.eyeMat.color.setRGB(1, 0.05 + (1 - bite) * 0.3, 0.03);
+      U.arms.forEach(function (a, i) {
+        a.rotation.x = -0.85 - 0.55 * ease;
+        a.rotation.z = (i ? 1 : -1) * (0.28 + 0.42 * ease);
+      });
+      U.elbows.forEach(function (el) { el.rotation.x = -0.55 - 0.7 * bite; });
+      U.hands.forEach(function (h) { h.rotation.x = -0.9 - bite * 0.4; });
+      vm.root.visible = false;
+      const roll = (Math.random() - 0.5) * shake * (0.4 + bite);
+      camera.position.set(player.x, player.y + 1.62, player.z);
+      camera.rotation.set(player.pitch + (Math.random() - 0.5) * shake, player.yaw + (Math.random() - 0.5) * shake, roll, "YXZ");
       if (lurker.grabT <= 0) caught();
       return;
     }
@@ -949,12 +973,15 @@
     const dx = lurker.x - player.x;
     const dz = lurker.z - player.z;
     const dist = Math.hypot(dx, dz);
-    const clear = dist < 44 && los(player.x, player.z, lurker.x, lurker.z);
+    const sprinting = moving && (keys.ShiftLeft || keys.ShiftRight);
+    const clear = dist < 72 && los(player.x, player.z, lurker.x, lurker.z);
     const fx = Math.sin(mesh.rotation.y);
     const fz = Math.cos(mesh.rotation.y);
     const facing = dist > 0.01 ? (-dx * fx - dz * fz) / dist : 1;
     const sees = clear && lurker.cool <= 0 &&
-      (dist < 7 || (dist < 28 && facing > 0.3) || (flashlightOn && dist < 34 && facing > -0.3));
+      (dist < (sprinting ? 22 : 14) ||
+        (dist < (sprinting ? 56 : 46) && facing > 0.05) ||
+        (flashlightOn && dist < 64 && facing > -0.35));
     const hunting = lurker.mode === "chase" || lurker.mode === "spot";
 
     if (sees && !hunting) {
@@ -982,7 +1009,7 @@
       lurker.spotT -= dt;
       if (lurker.spotT <= 0) lurker.mode = "chase";
     } else if (lurker.mode === "chase") {
-      if (dist > 30) {
+      if (dist > 62) {
         lurker.mode = "lose";
         lurker.loseT = 2.5;
         sweep(140, 60, 1.6, "sawtooth", 0.03);
@@ -1067,17 +1094,17 @@
     const before = Math.sin(lurker.phase);
     lurker.phase += dt * lurker.speed * (chasing ? 1.9 : 2.3);
     const after = Math.sin(lurker.phase);
-    if (lurker.speed > 0.3 && Math.sign(before) !== Math.sign(after) && dist < 32) {
-      const f = Math.pow(1 - dist / 32, 2);
+    if (lurker.speed > 0.3 && Math.sign(before) !== Math.sign(after) && dist < 58) {
+      const f = Math.pow(1 - dist / 58, 2);
       tone(42 + Math.random() * 10, chasing ? 0.28 : 0.2, "sine", (chasing ? 0.06 : 0.02) + f * (chasing ? 0.16 : 0.09));
       if (chasing) tone(90, 0.06, "triangle", 0.02 + f * 0.05);
     }
-    if (chasing && Math.random() < dt * 0.6) noiseBurst(0.5, 700, 250, 0.08 + Math.max(0, 1 - dist / 25) * 0.15, 5);
-    mesh.visible = dist < 48;
+    if (chasing && Math.random() < dt * 0.6) noiseBurst(0.5, 700, 250, 0.08 + Math.max(0, 1 - dist / 52) * 0.15, 5);
+    mesh.visible = dist < 82;
     mesh.position.set(lurker.x, 0.2, lurker.z);
     CDNS.animateLurker(mesh, lurker.phase, lurker.speed, t, chasing ? 1 : 0);
 
-    if (chasing) fearGoal = Math.max(0.3, Math.min(1, 1.15 - dist / 24));
+    if (chasing) fearGoal = Math.max(0.28, Math.min(1, 1.15 - dist / 48));
     else if (lurker.mode === "search" || lurker.mode === "lose") fearGoal = 0.2;
     else if (clear && dist < 20) fearGoal = 0.08;
     fear += (fearGoal - fear) * Math.min(1, dt * (fearGoal > fear ? 4 : 1.2));
@@ -1102,25 +1129,35 @@
       if (L.tube) L.tube.material.color.set(on ? 0xe8e6dc : 0x2a2d32);
     }
 
-    if (dist < 1.25 && lurker.mode === "chase") {
+    if (dist < 2.55 && lurker.mode === "chase") {
       lurker.mode = "grab";
-      lurker.grabT = 0.9;
+      lurker.grabT = 1.35;
+      lurker.grabBeat = 0;
       lurker.gx = player.x;
       lurker.gz = player.z;
+      lurker.gd0 = Math.max(1.9, Math.min(2.7, dist));
       lurker.gyaw = Math.atan2(dx, dz) + Math.PI;
       let dy = lurker.gyaw - player.yaw;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
       lurker.gyaw = player.yaw + dy;
       screech(0);
-      sweep(900, 120, 0.8, "sawtooth", 0.12);
+      noiseBurst(0.7, 1400, 180, 0.55, 2);
+      sweep(980, 70, 1.25, "sawtooth", 0.16);
     }
   }
 
   function caught() {
-    noiseBurst(1.4, 1800, 200, 0.7, 2);
-    sweep(300, 40, 1.5, "sawtooth", 0.09);
-    blackT = 2.2;
+    noiseBurst(0.28, 2600, 70, 0.9, 1);
+    noiseBurst(1.5, 420, 40, 0.8, 1.1);
+    sweep(640, 28, 0.85, "sawtooth", 0.2);
+    sweep(110, 32, 1.7, "square", 0.045);
+    tone(42, 0.45, "sine", 0.22);
+    sting = 1;
+    stingHold = 0.34;
+    stingEl.style.opacity = "1";
+    blackT = 3.5;
+    blackEl.style.opacity = "1";
     shake = 0;
     player.x = 2;
     player.y = 0;
@@ -1491,6 +1528,7 @@
   document.addEventListener("mousemove", function (e) {
     if (document.pointerLockElement !== canvas || paused) return;
     if (CDNS.cctv && CDNS.cctv.open) return;
+    if (lurker.mode === "grab") return;
     if (skipLook > 0) { skipLook--; return; }
     if (Math.abs(e.movementX) > 180 || Math.abs(e.movementY) > 180) return;
     const s = sens * (clipUp ? 0.45 : 1);
@@ -1681,8 +1719,12 @@
     if (CDNS.tickUnits) CDNS.tickUnits(dt, api);
     if (blackT > 0) {
       blackT -= dt;
-      blackEl.style.opacity = Math.min(1, blackT / 1.2).toFixed(3);
+      if (blackT < 0) blackT = 0;
+      blackEl.style.opacity = blackT > 0 ? Math.min(1, blackT / 0.7).toFixed(3) : "0";
     }
+    if (stingHold > 0) stingHold = Math.max(0, stingHold - dt);
+    else if (sting > 0 && lurker.mode !== "grab") sting = Math.max(0, sting - dt * 2.4);
+    stingEl.style.opacity = Math.min(1, sting).toFixed(3);
 
     if (started && !paused && !finished) {
       if (driving) {
@@ -1707,14 +1749,15 @@
         camera.rotation.set(lookPitch, van.yaw + lookYaw, 0, "YXZ");
         vm.root.visible = false;
       } else {
-        vm.root.visible = !(CDNS.cctv && CDNS.cctv.open);
+        const grabbed = lurker.mode === "grab";
+        vm.root.visible = !(CDNS.cctv && CDNS.cctv.open) && !grabbed;
         let mx = 0;
         let mz = 0;
-        const watching = CDNS.cctv && CDNS.cctv.open;
-        if (keys.ArrowLeft) player.yaw += 1.6 * dt * sens;
-        if (keys.ArrowRight) player.yaw -= 1.6 * dt * sens;
-        if (keys.ArrowUp) player.pitch = Math.min(1.15, player.pitch + 1.1 * dt);
-        if (keys.ArrowDown) player.pitch = Math.max(-1.15, player.pitch - 1.1 * dt);
+        const watching = (CDNS.cctv && CDNS.cctv.open) || grabbed;
+        if (!grabbed && keys.ArrowLeft) player.yaw += 1.6 * dt * sens;
+        if (!grabbed && keys.ArrowRight) player.yaw -= 1.6 * dt * sens;
+        if (!grabbed && keys.ArrowUp) player.pitch = Math.min(1.15, player.pitch + 1.1 * dt);
+        if (!grabbed && keys.ArrowDown) player.pitch = Math.max(-1.15, player.pitch - 1.1 * dt);
         const speed = (keys.ShiftLeft || keys.ShiftRight) && !held ? 5.2 : held ? 3.2 : 3.7;
         const f = fwd(player.yaw);
         const r = right(player.yaw);
@@ -1771,9 +1814,10 @@
     if (started) refresh();
     if (mapUp) drawMap();
     syncCams();
-    const fovGoal = clipUp ? 56 : (driving ? 62 : 68);
-    camera.fov += (fovGoal - camera.fov) * Math.min(1, dt * 6);
+    const fovGoal = lurker.mode === "grab" ? 50 : clipUp ? 56 : (driving ? 62 : 68);
+    camera.fov += (fovGoal - camera.fov) * Math.min(1, dt * (lurker.mode === "grab" ? 10 : 6));
     camera.updateProjectionMatrix();
+    stingEl.style.opacity = Math.min(1, sting).toFixed(3);
     const watch = CDNS.cctv && CDNS.cctv.open && CDNS.cctv.cams[CDNS.cctv.index];
     if (watch) {
       const feed = CDNS.cctv.cams[CDNS.cctv.index];
