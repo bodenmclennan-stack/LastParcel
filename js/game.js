@@ -495,16 +495,20 @@
     renderer.getDrawingBufferSize(size);
     try {
       if (tv.screen) tv.screen.visible = false;
+      const feed = tv.cams[tv.index];
+      budgetLights(feed.position.x, feed.position.y, feed.position.z);
       renderer.setRenderTarget(tv.target);
-      renderer.render(scene, tv.cams[tv.index]);
+      renderer.render(scene, feed);
       renderer.setRenderTarget(prev);
       renderer.setViewport(0, 0, size.x, size.y);
       if (tv.screen) tv.screen.visible = true;
+      budgetLights(camera.position.x, camera.position.y, camera.position.z);
     } catch (err) {
       tv.dead = true;
       renderer.setRenderTarget(prev);
       renderer.setViewport(0, 0, size.x, size.y);
       if (tv.screen) tv.screen.visible = true;
+      budgetLights(camera.position.x, camera.position.y, camera.position.z);
     }
   }
 
@@ -670,6 +674,39 @@
   CDNS.buildWarehouse(api);
   CDNS.buildCity(api);
   buildRain();
+  const lightPool = [];
+  for (let li = 0; li < 6; li++) {
+    const poolLight = new THREE.PointLight(0xffffff, 0, 1, 2);
+    scene.add(poolLight);
+    lightPool.push(poolLight);
+  }
+  const cityLights = [];
+  scene.traverse(function (o) {
+    if (o.isPointLight && lightPool.indexOf(o) < 0) cityLights.push(o);
+  });
+  cityLights.forEach(function (L) { L.visible = false; });
+  function budgetLights(x, y, z) {
+    cityLights.sort(function (a, b) {
+      const da = (a.position.x - x) * (a.position.x - x) + (a.position.y - y) * (a.position.y - y) + (a.position.z - z) * (a.position.z - z);
+      const db = (b.position.x - x) * (b.position.x - x) + (b.position.y - y) * (b.position.y - y) + (b.position.z - z) * (b.position.z - z);
+      return da - db;
+    });
+    for (let i = 0; i < lightPool.length; i++) {
+      const src = cityLights[i];
+      const L = lightPool[i];
+      if (!src) { L.intensity = 0; continue; }
+      const dx = src.position.x - x;
+      const dy = src.position.y - y;
+      const dz = src.position.z - z;
+      const reach = src.distance || 24;
+      if (dx * dx + dy * dy + dz * dz > reach * reach) { L.intensity = 0; continue; }
+      L.position.copy(src.position);
+      L.color.copy(src.color);
+      L.intensity = src.intensity;
+      L.distance = src.distance;
+      L.decay = src.decay;
+    }
+  }
   use(function () { return vanWorld(-2.3, 0.2, 1); }, function () {
     if (held) return "Load parcel";
     return "Cargo door";
@@ -1493,7 +1530,7 @@
   const clock = new THREE.Clock();
   function frame() {
     requestAnimationFrame(frame);
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const dt = Math.min(clock.getDelta(), 0.1);
     vanCd = Math.max(0, vanCd - dt);
     const rainTarget = started && rainTonight ? 1 : 0;
     rainAmt += (rainTarget - rainAmt) * Math.min(1, dt * 0.12);
@@ -1712,6 +1749,7 @@
     if (started) refresh();
     if (mapUp) drawMap();
     syncCams();
+    budgetLights(camera.position.x, camera.position.y, camera.position.z);
     renderCctv();
     const fovGoal = clipUp ? 56 : (driving ? 62 : 68);
     camera.fov += (fovGoal - camera.fov) * Math.min(1, dt * 6);
