@@ -886,15 +886,14 @@ window.CDNS = window.CDNS || {};
       return cam;
     });
     const x = 18;
-    const y = 1.85;
-    const z = 18.46;
-    api.addBox(1.72, 1.08, 0.08, x, y, 18.34, 0x16181c, { solid: false });
+    const y = 2.05;
+    const z = 18.5;
+    api.addBox(3.15, 1.9, 0.1, x, y, 18.32, 0x121418, { solid: false });
     const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.48, 0.84),
-      new THREE.MeshBasicMaterial({ map: target.texture })
+      new THREE.PlaneGeometry(2.9, 1.64),
+      new THREE.MeshStandardMaterial({ color: 0x0c1218, roughness: 0.35, metalness: 0.25, emissive: 0x142028, emissiveIntensity: 0.55 })
     );
-    screen.position.set(x, y + 0.02, z);
-    screen.visible = false;
+    screen.position.set(x, y, z);
     api.scene.add(screen);
     CDNS.cctv = { cams: cams, target: target, screen: screen, index: 0, open: false, dirty: false, names: feeds.map(function (f) { return f.name; }) };
     api.use(function () { return { x: x, y: y, z: z + 0.5 }; }, function () {
