@@ -452,25 +452,58 @@
     }
   }
 
+  function shiftCam(step) {
+    const tv = CDNS.cctv;
+    if (!tv || !tv.open) return;
+    tv.index = (tv.index + step + tv.cams.length) % tv.cams.length;
+    tv.dirty = true;
+    const name = document.getElementById("cam-name");
+    if (name) name.textContent = tv.names[tv.index];
+  }
+
+  const camPrev = document.getElementById("cam-prev");
+  const camNext = document.getElementById("cam-next");
+  if (camPrev) camPrev.addEventListener("click", function (e) { e.stopPropagation(); shiftCam(-1); });
+  if (camNext) camNext.addEventListener("click", function (e) { e.stopPropagation(); shiftCam(1); });
+
+  function syncCams() {
+    const tv = CDNS.cctv;
+    const el = document.getElementById("cams");
+    if (!tv || !el) return;
+    if (tv.open) {
+      const dx = player.x - 18;
+      const dz = player.z - 19;
+      if (paused || driving || dx * dx + dz * dz > 8 * 8) tv.open = false;
+    }
+    el.hidden = !tv.open;
+    if (tv.screen) tv.screen.visible = !!tv.open;
+    if (tv.open) {
+      const name = document.getElementById("cam-name");
+      if (name) name.textContent = tv.names[tv.index];
+    }
+  }
+
   function renderCctv() {
     const tv = CDNS.cctv;
-    if (!started || !tv || tv.dead || !tv.cams || !tv.cams.length) return;
+    if (!started || paused || !tv || tv.dead || !tv.open || !tv.dirty || !tv.cams || !tv.cams.length) return;
     const dx = player.x - 18;
-    const dz = player.z - 20;
-    if (dx * dx + dz * dz > 14 * 14) return;
-    const now = performance.now();
-    if (tv.drawn && now - tv.drawn < 400) return;
-    tv.drawn = now;
+    const dz = player.z - 19;
+    if (dx * dx + dz * dz > 7 * 7) return;
+    tv.dirty = false;
     const prev = renderer.getRenderTarget();
+    const size = new THREE.Vector2();
+    renderer.getDrawingBufferSize(size);
     try {
       if (tv.screen) tv.screen.visible = false;
       renderer.setRenderTarget(tv.target);
       renderer.render(scene, tv.cams[tv.index]);
       renderer.setRenderTarget(prev);
+      renderer.setViewport(0, 0, size.x, size.y);
       if (tv.screen) tv.screen.visible = true;
     } catch (err) {
       tv.dead = true;
       renderer.setRenderTarget(prev);
+      renderer.setViewport(0, 0, size.x, size.y);
       if (tv.screen) tv.screen.visible = true;
     }
   }
@@ -1678,6 +1711,7 @@
     if (started && !paused) tickDrops(dt);
     if (started) refresh();
     if (mapUp) drawMap();
+    syncCams();
     renderCctv();
     const fovGoal = clipUp ? 56 : (driving ? 62 : 68);
     camera.fov += (fovGoal - camera.fov) * Math.min(1, dt * 6);
