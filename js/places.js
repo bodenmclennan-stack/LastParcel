@@ -894,14 +894,18 @@ window.CDNS = window.CDNS || {};
       new THREE.MeshBasicMaterial({ map: target.texture })
     );
     screen.position.set(x, y + 0.02, z);
+    screen.visible = false;
     api.scene.add(screen);
-    CDNS.cctv = { cams: cams, target: target, screen: screen, index: 0, names: feeds.map(function (f) { return f.name; }) };
+    CDNS.cctv = { cams: cams, target: target, screen: screen, index: 0, open: false, dirty: false, names: feeds.map(function (f) { return f.name; }) };
     api.use(function () { return { x: x, y: y, z: z + 0.5 }; }, function () {
-      return "E  camera  ·  " + CDNS.cctv.names[CDNS.cctv.index];
+      if (CDNS.cctv.open) return "";
+      return "E  open security camera";
     }, function () {
       const tv = CDNS.cctv;
-      tv.index = (tv.index + 1) % tv.cams.length;
-      api.say(tv.names[tv.index]);
+      if (tv.open) return;
+      tv.open = true;
+      tv.dirty = true;
+      if (document.exitPointerLock) document.exitPointerLock();
     }, 2.6);
   }
 
