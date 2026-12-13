@@ -8,12 +8,12 @@
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 0.78;
   renderer.shadowMap.enabled = false;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x05060a);
-  scene.fog = new THREE.FogExp2(0x070910, 0.0084);
+  scene.fog = new THREE.FogExp2(0x05060a, 0.011);
 
   const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 520);
   camera.rotation.order = "YXZ";
@@ -29,6 +29,11 @@
   const player = { x: 0, y: 0, z: 5, yaw: Math.PI, pitch: 0, vy: 0 };
   const van = { x: 18, y: 0, z: 2.4, yaw: 0, speed: 0 };
   let driving = false;
+  let vanLean = 0;
+  let vanKick = 0;
+  let vanBobT = 0;
+  let vanPrev = 0;
+  let vanAudio = null;
   let lookYaw = 0;
   let lookPitch = 0;
   const orders = CDNS.orders;
@@ -89,6 +94,45 @@
     if (audio.ctx.state === "suspended") audio.ctx.resume();
     return audio.ctx;
   }
+  function updateEngine(speed, on) {
+    if (!started) return;
+    const ctx = ac();
+    if (!vanAudio) {
+      const len = ctx.sampleRate * 2;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let brown = 0;
+      for (let i = 0; i < len; i++) {
+        brown = (brown + 0.02 * (Math.random() * 2 - 1)) * 0.98;
+        data[i] = brown * 3.2;
+      }
+      const rumble = ctx.createBufferSource();
+      rumble.buffer = buf;
+      rumble.loop = true;
+      const hum = ctx.createOscillator();
+      hum.type = "sine";
+      hum.frequency.value = 58;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 90;
+      filter.Q.value = 0.6;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      rumble.connect(filter);
+      hum.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      rumble.start();
+      hum.start();
+      vanAudio = { hum: hum, filter: filter, gain: gain };
+    }
+    const t = ctx.currentTime;
+    const spd = Math.abs(speed);
+    vanAudio.hum.frequency.setTargetAtTime(52 + spd * 2.4, t, 0.18);
+    vanAudio.filter.frequency.setTargetAtTime(78 + spd * 6, t, 0.15);
+    vanAudio.gain.gain.setTargetAtTime(on ? 0.012 + Math.min(0.028, spd * 0.0016) : 0, t, 0.12);
+  }
+
   function tone(freq, dur, type, gain) {
     if (!started) return;
     const ctx = ac();
@@ -302,16 +346,29 @@
     refresh();
   }
 
+  function boardOrder() {
+    const packing = orders.filter(function (o) {
+      return o.state !== "delivered" && o.state !== "loaded" && o.progress !== "labeled";
+    })[0];
+    if (packing) return packing;
+    return orders.filter(function (o) { return o.state !== "delivered"; })[0] || null;
+  }
+
   function pack() {
     if (!held) { say("Nothing in your hands."); return; }
     if (held.loose) { say("That one is not on the sheet. Put it back."); return; }
+    const need = boardOrder();
+    if (!need || held.id !== need.id) {
+      say("The board wants " + (need ? need.item : "nothing else") + ". This one does not scan.");
+      return;
+    }
     if (held.progress === "carried") {
       held.progress = "scanned";
       beep();
-      say("Beep. Match to ticket.");
+      say("Beep. " + held.item + " is checked off.");
     } else if (held.progress === "scanned") {
       held.progress = "labeled";
-      say("Label printed: " + held.id + "  →  " + held.addr);
+      say("Label printed: " + held.id + "  →  " + held.addr + ". It is marked on the map.");
     } else say("Already labeled. Load it in the van.");
     refresh();
   }
@@ -352,7 +409,7 @@
     held.state = "delivered";
     held = null;
     say(match.who + " signs for " + match.id + ". \"Thanks. Get home safe.\"  +$" + lastEarn);
-    if (allDone()) say("Sheet is clear. Back to the depot. Clock out at the time clock.");
+    if (allDone()) say("Sheet is clear. Back to the depot. Hang the clipboard beside the bay door.");
     refresh();
     return true;
   }
@@ -360,6 +417,7 @@
   function clockIn() {
     if (!hasClip) {
       hasClip = true;
+      if (CDNS.wallClip) CDNS.wallClip.visible = false;
       click();
       say("Board's yours. Ten stops. Pick, scan, label, load. The map is M.");
       refresh();
@@ -519,13 +577,61 @@
   camera.add(flash);
   camera.add(flash.target);
 
+  function vanTex(draw) {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 512;
+    draw(c.getContext("2d"));
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+
   function buildVan() {
     const group = new THREE.Group();
-    const paint = mat(0x1a2228, 0.4);
-    paint.metalness = 0.4;
+    const paintMap = vanTex(function (g) {
+      g.fillStyle = "#4a5c68";
+      g.fillRect(0, 0, 512, 512);
+      g.fillStyle = "#3a4a54";
+      for (let y = 0; y < 512; y += 4) g.fillRect(0, y, 512, 1);
+      g.strokeStyle = "rgba(0,0,0,0.55)";
+      g.lineWidth = 4;
+      [70, 150, 250, 340, 430].forEach(function (x) {
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x, 512);
+        g.stroke();
+      });
+      g.strokeStyle = "rgba(210,220,226,0.18)";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(0, 300);
+      g.lineTo(512, 300);
+      g.stroke();
+      g.fillStyle = "rgba(20,16,12,0.35)";
+      g.fillRect(0, 430, 512, 82);
+      for (let i = 0; i < 40; i++) {
+        g.strokeStyle = "rgba(180,190,196," + (0.05 + Math.random() * 0.12) + ")";
+        g.beginPath();
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        g.moveTo(x, y);
+        g.lineTo(x + 30 + Math.random() * 50, y + (Math.random() - 0.5) * 8);
+        g.stroke();
+      }
+    });
+    const paint = new THREE.MeshStandardMaterial({ map: paintMap, emissiveMap: paintMap, emissive: 0xffffff, emissiveIntensity: 0.55, color: 0xffffff, roughness: 0.48, metalness: 0.28 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x12161a, roughness: 0.35, metalness: 0.7 });
     const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.85, 1.9), paint);
     cargo.position.set(-1.15, 1.25, 0);
     group.add(cargo);
+    [[-0.55, 0.9], [-0.55, -0.9], [-1.7, 0.9], [-1.7, -0.9]].forEach(function (p) {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.7, 0.025), trim);
+      seam.position.set(p[0], 1.25, p[1]);
+      group.add(seam);
+    });
     const bulk = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.4, 1.7), mat(0x12161a, 0.8));
     bulk.position.set(0.2, 1.2, 0);
     group.add(bulk);
@@ -535,41 +641,112 @@
     const roof = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 1.8), paint);
     roof.position.set(1.15, 1.85, 0);
     group.add(roof);
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.28, 1.5), mat(0x1a1c1e, 0.55));
-    dash.position.set(1.85, 0.95, 0);
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 1.55), mat(0x1a1c1e, 0.62));
+    dash.position.set(1.84, 1.0, 0);
     group.add(dash);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 14), mat(0x111111, 0.5));
-    wheel.position.set(1.62, 1.12, -0.38);
+    const well = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 1.45), mat(0x241e18, 0.95));
+    well.position.set(1.05, 0.64, -0.05);
+    group.add(well);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 8, 16), mat(0x161616, 0.55));
+    wheel.position.set(1.5, 1.3, -0.4);
     wheel.rotation.y = Math.PI / 2;
     group.add(wheel);
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0xd5e4ee, roughness: 0.02, metalness: 0.02, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide });
-    const wind = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.95), glassMat);
-    wind.position.set(2.02, 1.45, 0);
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x9bb4c4, roughness: 0.05, metalness: 0.15, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+    const wind = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.78), glassMat);
+    wind.position.set(2.02, 1.42, 0);
     wind.rotation.y = Math.PI / 2;
     group.add(wind);
+    [-0.78, 0.78].forEach(function (z) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.82, 0.06), trim);
+      pillar.position.set(2.0, 1.45, z);
+      group.add(pillar);
+    });
+    const header = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 1.62), trim);
+    header.position.set(2.0, 1.84, 0);
+    group.add(header);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 1.62), trim);
+    sill.position.set(2.0, 1.06, 0);
+    group.add(sill);
     [-0.9, 0.9].forEach(function (z) {
       const side = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 0.06), paint);
       side.position.set(1.1, 0.85, z);
       group.add(side);
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.4), glassMat);
-      win.position.set(1.15, 1.4, z);
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34), glassMat);
+      win.position.set(1.15, 1.38, z > 0 ? 0.96 : -0.96);
       group.add(win);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.03), trim);
+      handle.position.set(0.7, 1.05, z > 0 ? 0.95 : -0.95);
+      group.add(handle);
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.16), trim);
+      mirror.position.set(1.7, 1.35, z > 0 ? 1.05 : -1.05);
+      group.add(mirror);
     });
     const hood = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 1.75), paint);
     hood.position.set(2.15, 0.72, 0);
     group.add(hood);
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 1.9), trim);
+    bumper.position.set(2.52, 0.42, 0);
+    group.add(bumper);
+    const grill = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.28, 0.7), new THREE.MeshStandardMaterial({ color: 0x0c0e10, roughness: 0.4, metalness: 0.8 }));
+    grill.position.set(2.5, 0.72, 0);
+    group.add(grill);
+    for (let i = 0; i < 4; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 0.62), trim);
+      slat.position.set(2.52, 0.64 + i * 0.06, 0);
+      group.add(slat);
+    }
     [[0.55, 0xfff2cc], [-0.55, 0xfff2cc]].forEach(function (h) {
-      const lampM = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.28), new THREE.MeshBasicMaterial({ color: h[1] }));
-      lampM.position.set(2.5, 0.7, h[0]);
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.34), trim);
+      housing.position.set(2.5, 0.7, h[0]);
+      group.add(housing);
+      const lampM = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.24), new THREE.MeshBasicMaterial({ color: h[1] }));
+      lampM.position.set(2.54, 0.7, h[0]);
       group.add(lampM);
     });
-    const wgeo = new THREE.CylinderGeometry(0.34, 0.34, 0.18, 12);
-    const tire = mat(0x141414, 0.9);
-    [[1.55, 0.95], [1.55, -0.95], [-1.7, 0.95], [-1.7, -0.95]].forEach(function (w) {
-      const m = new THREE.Mesh(wgeo, tire);
+    [[0.62, 0x9a1c14], [-0.62, 0x9a1c14]].forEach(function (t) {
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 0.28), new THREE.MeshStandardMaterial({ color: t[1], emissive: t[1], emissiveIntensity: 0.35, roughness: 0.4 }));
+      tail.position.set(-2.42, 0.85, t[0]);
+      group.add(tail);
+    });
+    const badgeCanvas = document.createElement("canvas");
+    badgeCanvas.width = 512;
+    badgeCanvas.height = 128;
+    const bg = badgeCanvas.getContext("2d");
+    bg.fillStyle = "#d7c48a";
+    bg.fillRect(0, 0, 512, 128);
+    bg.fillStyle = "#1a140c";
+    bg.font = "bold 54px Georgia, serif";
+    bg.textAlign = "center";
+    bg.textBaseline = "middle";
+    bg.fillText("NIGHT DEPOT", 256, 64);
+    const badgeMap = new THREE.CanvasTexture(badgeCanvas);
+    badgeMap.colorSpace = THREE.SRGBColorSpace;
+    const badge = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.35, 0.28),
+      new THREE.MeshBasicMaterial({ map: badgeMap })
+    );
+    badge.position.set(-1.15, 1.15, 0.96);
+    group.add(badge);
+    const tread = vanTex(function (g) {
+      g.fillStyle = "#141414";
+      g.fillRect(0, 0, 512, 512);
+      g.fillStyle = "#0a0a0a";
+      for (let x = 0; x < 512; x += 28) g.fillRect(x, 0, 10, 512);
+      g.fillStyle = "#2a2a2a";
+      g.fillRect(0, 40, 512, 18);
+      g.fillRect(0, 450, 512, 18);
+    });
+    const tireMat = new THREE.MeshStandardMaterial({ map: tread, roughness: 0.92, metalness: 0.05 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xb7bcc0, roughness: 0.32, metalness: 0.75 });
+    [[1.55, 0.98], [1.55, -0.98], [-1.7, 0.98], [-1.7, -0.98]].forEach(function (w) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.22, 20), tireMat);
       m.rotation.x = Math.PI / 2;
-      m.position.set(w[0], 0.34, w[1]);
+      m.position.set(w[0], 0.36, w[1]);
       group.add(m);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.24, 12), rimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(w[0], 0.36, w[1]);
+      group.add(rim);
     });
     scene.add(group);
     const headL = new THREE.SpotLight(0xfff4dc, 0.4, 36, 0.5, 0.4, 1);
@@ -611,9 +788,9 @@
   }
 
   function buildLights() {
-    scene.add(new THREE.AmbientLight(0x9aadc4, 0.5));
-    scene.add(new THREE.HemisphereLight(0x243656, 0x1a140e, 0.46));
-    const moon = new THREE.DirectionalLight(0xb7c8e6, 0.48);
+    scene.add(new THREE.AmbientLight(0x6a7a90, 0.26));
+    scene.add(new THREE.HemisphereLight(0x1a2844, 0x100e0c, 0.24));
+    const moon = new THREE.DirectionalLight(0x8aa0be, 0.22);
     moon.position.set(-40, 60, -20);
     scene.add(moon);
     const bay = new THREE.SpotLight(0xffe8c4, 26, 46, 1.0, 0.45, 1);
@@ -1305,32 +1482,45 @@
     refresh();
   }
 
-  function mark(o) {
-    if (o.state === "delivered") return "[x] delivered";
-    if (o.state === "loaded") return "[x] loaded";
-    if (o.progress === "labeled") return "[x] labeled";
-    if (o.state === "carried" || o.state === "dropped") return "[x] picked";
-    return "[ ] pick";
+  function checked(o) {
+    return o.progress === "scanned" || o.progress === "labeled" || o.state === "loaded" || o.state === "delivered";
   }
 
   function clipboardHtml() {
-    let body = "<div class=\"paper\"><div class=\"clip-top\"></div><h3>CURSED DELIVERY · NIGHT SHIFT</h3>";
-    orders.forEach(function (o) {
-      body += "<div class=\"order\"><strong>" + o.id + "</strong> · " + o.item + " · x" + o.qty +
-        "<br>" + (o.loc || "On the shelf") + "<br><span class=\"mark\">" + mark(o) + "</span><br>TO: " +
-        o.who + "<br>" + o.addr + " · " + o.building + " · Fl." + o.floor + " · " + o.unit +
-        "<br><span class=\"muted\">" + o.notes + "</span></div>";
-    });
-    body += "</div>";
+    const o = boardOrder();
+    const n = orders.length;
+    const at = o ? orders.indexOf(o) + 1 : n;
+    let body = "<div class=\"board\"><div class=\"metal-clip\"></div><div class=\"paper\">";
+    body += "<p class=\"sheet-kicker\">Night sheet  ·  " + at + " of " + n + "</p>";
+    if (!o) {
+      body += "<h3>Sheet is clear</h3><p class=\"who\">Hang this beside the bay door.</p></div></div>";
+      return body;
+    }
+    const box = checked(o) ? "box on" : "box";
+    const mark = checked(o) ? "✓" : "";
+    body += "<h3>" + o.addr + "</h3>";
+    body += "<p class=\"who\">" + o.who + "  ·  Floor " + o.floor + "  ·  " + o.unit + "</p>";
+    body += "<div class=\"check-row\"><span class=\"" + box + "\">" + mark + "</span><span><strong>" + o.item + "</strong><em>" + o.brand + "  ·  ×" + o.qty + "</em></span></div>";
+    body += "<p class=\"notes\">" + o.notes + "</p>";
+    if (o.progress === "labeled" || o.state === "loaded") body += "<p class=\"who\">Packed. It is marked on the map.</p>";
+    else if (!checked(o)) body += "<p class=\"who\">Scan this at the packing counter.</p>";
+    body += "</div></div>";
     return body;
   }
 
+  function stopSpot(o) {
+    const b = CDNS.buildings.filter(function (x) { return o && x.name === o.building; })[0];
+    if (!b) return null;
+    return { id: b.id, x: b.x, z: b.side > 0 ? -14 : -6, label: o.addr, building: b.id };
+  }
+
   function nextStop() {
-    if (!hasClip || allDone() || !allInVan()) return { id: "depot", x: 0, z: 12, label: "Depot" };
-    const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
-    const b = CDNS.buildings.filter(function (x) { return next && x.name === next.building; })[0];
-    if (!b) return { id: "depot", x: 0, z: 12, label: "Depot" };
-    return { id: b.id, x: b.x, z: b.side > 0 ? -14 : -6, label: next.addr };
+    const depot = { id: "depot", x: 0, z: 12, label: "Depot" };
+    if (!hasClip || allDone()) return depot;
+    const next = orders.filter(function (o) {
+      return o.state !== "delivered" && (o.progress === "labeled" || o.state === "loaded");
+    })[0];
+    return stopSpot(next) || depot;
   }
 
   function paintRoute(ctx, w, h, who, yaw, goal) {
@@ -1405,6 +1595,34 @@
       ctx.font = Math.max(10, w * 0.02 | 0) + "px Georgia, serif";
       ctx.fillText(b.street, p[0] - 16, p[1]);
     });
+    const piled = {};
+    orders.forEach(function (o) {
+      const packed = o.progress === "labeled" || o.state === "loaded" || o.state === "delivered";
+      if (!packed) return;
+      const spot = stopSpot(o);
+      if (!spot) return;
+      const n = piled[spot.building] || 0;
+      piled[spot.building] = n + 1;
+      const p = P(spot.x, spot.z + n * 4);
+      if (o.state === "delivered") {
+        ctx.fillStyle = "#1d6a38";
+        ctx.fillRect(p[0] - 8, p[1] - 8, 16, 16);
+        ctx.fillStyle = "#f6f1e4";
+        ctx.font = "bold 14px Georgia, serif";
+        ctx.fillText("✓", p[0] - 5, p[1] + 5);
+      } else {
+        ctx.fillStyle = "#8d2414";
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#f0d7a4";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#1c140c";
+        ctx.font = "bold " + Math.max(11, w * 0.022 | 0) + "px Georgia, serif";
+        ctx.fillText(o.unit, p[0] + 12, p[1] + 4);
+      }
+    });
     const g = P(goal.x, goal.z);
     ctx.strokeStyle = "rgba(180,140,40,0.9)";
     ctx.setLineDash([4, 4]);
@@ -1444,19 +1662,18 @@
   function refresh() {
     const now = performance.now();
     if (now < wrongUntil) hud.objective.textContent = "Wrong door. Check the label.";
-    else if (!hasClip) hud.objective.textContent = "Clock in at the time clock. The clipboard is beside it.";
-    else if (allDone()) hud.objective.textContent = "Return to Night Depot and clock out.";
+    else if (!hasClip) hud.objective.textContent = "Take the clipboard beside the bay door.";
+    else if (allDone()) hud.objective.textContent = "Return to Night Depot and hang the clipboard beside the bay door.";
     else {
-      const shelf = orders.filter(function (o) { return o.state === "shelf" || o.state === "dropped"; })[0];
+      const board = boardOrder();
       if (held && held.loose) hud.objective.textContent = held.brand + " " + held.item + " is not on the board. Q puts it back.";
-      else if (shelf) hud.objective.textContent = "Pick " + shelf.item + "  ·  " + (shelf.loc || "the shelves") + "  (" + shelf.id + ")";
-      else if (held && held.progress === "carried") hud.objective.textContent = "Scan " + held.id + " at the packing counter.";
+      else if (held && !held.loose && board && held.id !== board.id) hud.objective.textContent = "The board wants " + board.item + ". This one does not scan.";
+      else if (board && (board.state === "shelf" || board.state === "dropped")) hud.objective.textContent = "Pick " + board.item + "  ·  " + (board.loc || "the shelves");
+      else if (held && held.progress === "carried") hud.objective.textContent = "Scan " + held.item + " at the packing counter.";
       else if (held && held.progress === "scanned") hud.objective.textContent = "Print the label, then load the van.";
       else if (held && held.progress === "labeled" && held.state === "carried") hud.objective.textContent = "Load " + held.id + " in the van. Cargo door on the side.";
-      else {
-        const next = orders.filter(function (o) { return o.state !== "delivered"; })[0];
-        hud.objective.textContent = next ? "Deliver " + next.id + " — " + next.addr + "  ·  M map" : "Clock out.";
-      }
+      else if (board) hud.objective.textContent = "Deliver " + board.addr + "  ·  M map";
+      else hud.objective.textContent = "Hang the clipboard beside the bay door.";
     }
     hud.carry.textContent = held ? "Carrying  " + held.item : "";
     if (vm && vm.lastHeld !== held) {
@@ -1534,7 +1751,7 @@
     const s = sens * (clipUp ? 0.45 : 1);
     if (driving) {
       lookYaw = Math.max(-1.1, Math.min(1.1, lookYaw - e.movementX * 0.0022 * s));
-      lookPitch = Math.max(-0.55, Math.min(0.45, lookPitch - e.movementY * 0.0022 * s));
+      lookPitch = Math.max(-0.2, Math.min(0.38, lookPitch - e.movementY * 0.0022 * s));
     } else {
       player.yaw -= e.movementX * 0.0022 * s;
       player.pitch = Math.max(-1.15, Math.min(1.15, player.pitch - e.movementY * 0.0022 * s));
@@ -1558,7 +1775,7 @@
     }
     if (paused) return;
     if (e.code === "KeyC") {
-      if (!hasClip) say("The clipboard is on the hook by the time clock.");
+      if (!hasClip) say("The clipboard is hanging beside the bay door.");
       else { clipUp = !clipUp; if (!clipUp) clipLarge = false; click(); }
     }
     if (e.code === "KeyM") { mapUp = !mapUp; click(); }
@@ -1595,7 +1812,7 @@
     const indoors = inDepot(player) || player.y > 2.2;
     const insideDepot = inDepot(player) && !driving;
     if (CDNS.depotFill) CDNS.depotFill.intensity = insideDepot ? 0.24 : 0.11;
-    scene.fog.density += ((insideDepot ? 0.034 : 0.0075) - scene.fog.density) * Math.min(1, dt * 2);
+    scene.fog.density += ((insideDepot ? 0.04 : 0.012) - scene.fog.density) * Math.min(1, dt * 2);
     const fnow = performance.now();
     CDNS.flickers.forEach(function (f, i) {
       const on = Math.sin(fnow / 37 + i * 9) + Math.sin(fnow / 610 + i) * 1.6 > 0.4;
@@ -1734,19 +1951,32 @@
         let steer = 0;
         if (keys.KeyA || keys.ArrowLeft) steer += 1;
         if (keys.KeyD || keys.ArrowRight) steer -= 1;
-        if (keys.ShiftLeft || keys.ShiftRight) van.speed *= Math.max(0, 1 - 8 * dt);
-        else van.speed += throttle * 14 * dt;
-        van.speed *= Math.max(0, 1 - 0.7 * dt);
-        van.speed = Math.max(-6, Math.min(18, van.speed));
-        van.yaw += steer * (0.45 + Math.min(Math.abs(van.speed), 10) / 12) * 1.15 * dt * Math.sign(van.speed || 1);
+        const braking = keys.ShiftLeft || keys.ShiftRight;
+        if (braking) van.speed *= Math.max(0, 1 - 5 * dt);
+        else van.speed += throttle * 6.2 * dt;
+        const drag = 0.42 + (throttle === 0 ? 0.35 : 0);
+        van.speed -= Math.sign(van.speed) * Math.min(Math.abs(van.speed), drag * dt);
+        if (Math.abs(van.speed) < 0.04 && throttle === 0) van.speed = 0;
+        van.speed = Math.max(-5.5, Math.min(13.5, van.speed));
+        const spd = Math.abs(van.speed);
+        if (spd > 0.3) {
+          const rate = Math.min(0.68, spd * 0.085);
+          van.yaw += steer * rate * dt * Math.sign(van.speed);
+        }
         const f = fwd(van.yaw);
         const nx = van.x + f.x * van.speed * dt;
         const nz = van.z + f.z * van.speed * dt;
         if (!vanBlocked(nx, nz, van.yaw)) { van.x = nx; van.z = nz; }
-        else van.speed *= 0.35;
-        const eye = vanWorld(1.35, -0.36, 1.48);
+        else van.speed *= 0.2;
+        const accel = (van.speed - vanPrev) / Math.max(dt, 0.016);
+        vanPrev = van.speed;
+        vanKick += (Math.max(-0.1, Math.min(0.07, -accel * 0.012)) - vanKick) * Math.min(1, dt * 3);
+        vanLean += (steer * Math.min(1, spd / 7) * -0.07 - vanLean) * Math.min(1, dt * 2.5);
+        vanBobT += dt * (0.6 + spd * 1.15);
+        const bob = Math.sin(vanBobT) * 0.015 * Math.min(1, spd / 8);
+        const eye = vanWorld(1.22, -0.4, 1.4 + bob);
         camera.position.set(eye.x, eye.y, eye.z);
-        camera.rotation.set(lookPitch, van.yaw + lookYaw, 0, "YXZ");
+        camera.rotation.set(lookPitch - 0.04 + vanKick, van.yaw + lookYaw, vanLean, "YXZ");
         vm.root.visible = false;
       } else {
         const grabbed = lurker.mode === "grab";
@@ -1810,6 +2040,7 @@
     hud.prompt.style.display = prompt ? "block" : "none";
     if (subtitles && radioText && performance.now() < radioUntil) hud.radio.textContent = "Dispatch  ·  " + radioText;
     else hud.radio.textContent = "";
+    updateEngine(van.speed, driving && started && !paused && !finished);
     if (started && !paused) tickDrops(dt);
     if (started) refresh();
     if (mapUp) drawMap();
