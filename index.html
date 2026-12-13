@@ -8,14 +8,16 @@
 </head>
 <body>
   <canvas id="view"></canvas>
+
   <div id="start">
     <div class="start-card">
       <p class="eyebrow">Night Depot · overnight route</p>
       <h1>Cursed Delivery Nightshift</h1>
       <p class="lede">You are on the lot. The van is parked. The city is quiet. Clock in when you are ready to work.</p>
       <button id="begin" type="button">Begin shift</button>
-          </div>
+    </div>
   </div>
+
   <div id="hud" hidden>
     <div id="objective"></div>
     <div id="carry"></div>
@@ -23,11 +25,13 @@
     <div id="prompt"></div>
     <div id="radio"></div>
     <div id="cash" hidden></div>
-    <div id="hint">C clipboard · M map · F van · E use · Q light</div>
+    <div id="hint">C clipboard · M map · E use / van · F light · Q drop</div>
     <div id="dash" hidden></div>
   </div>
-  <canvas id="map" width="420" height="260" hidden></canvas>
+  <canvas id="map" width="640" height="420" hidden></canvas>
+
   <div id="clip" hidden></div>
+
   <div id="pause" hidden>
     <div class="panel">
       <h2>Cursed Delivery Nightshift</h2>
@@ -37,10 +41,11 @@
       <label>Brightness <input id="bright" type="range" min="0.55" max="1.7" step="0.05" value="1" /></label>
       <label class="check"><input id="bob" type="checkbox" checked /> Camera motion</label>
       <label class="check"><input id="subs" type="checkbox" checked /> Subtitles</label>
-      <p class="keys">C clipboard · M map · F get out of the van · E use · Q light</p>
+      <p class="keys">C clipboard · M map · E use / van · F light · Q drop</p>
       <button id="resume" type="button">Resume shift</button>
     </div>
   </div>
+
   <div id="results" hidden>
     <div class="panel">
       <p class="eyebrow">Night Depot</p>
@@ -50,10 +55,11 @@
       <button id="again" type="button">Run the shift again</button>
     </div>
   </div>
+
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
-  <script src="js/data.js?v=9"></script>
-  <script src="js/actors.js?v=9"></script>
-  <script src="js/places.js?v=9"></script>
-  <script src="js/game.js?v=9"></script>
+  <script src="js/data.js?v=59"></script>
+  <script src="js/actors.js?v=59"></script>
+  <script src="js/places.js?v=59"></script>
+  <script src="js/game.js?v=59"></script>
 </body>
 </html>
